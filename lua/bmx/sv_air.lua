@@ -419,6 +419,29 @@ function BMX.AirControl(ent, phys, cfg, dt, inp, st)
         aYaw = aYaw + inp.lean * A.yawAccel * tuck
     end
 
+    -- A SKATEBOARD'S BODY SPIN IS A COMMITTED HALF TURN (A.halfTurn, the board's
+    -- config only; bikes keep the free spin above). An ollie off flat is about
+    -- half a second of air, and a free spin came round 40 to 65 degrees in it: no
+    -- 180, so no Bigspin or Ghetto Bird. Each press of CTRL + A / D now sets a
+    -- target half a turn on and a PD drives the body to it. Holding the keys adds
+    -- nothing; pressed again, another half turn (a 360 is two presses, as the
+    -- pressed-again flips of 1.4.9 are). The other way, it turns back from where
+    -- it is.
+    local ht = A.halfTurn
+    if ht then
+        local dir = inp.wheelieMod and (inp.lean > 0 and 1 or inp.lean < 0 and -1 or 0) or 0
+        local spun = st.spinYaw or 0
+        if dir ~= 0 and (st.htDir ~= dir or not st.htHeld) then
+            local from = st.htTarget or 0
+            if st.htDir and st.htDir ~= dir then from = spun end
+            st.htTarget, st.htDir = from + dir * math.pi, dir
+        end
+        st.htHeld = dir ~= 0
+        if st.htTarget then
+            aYaw = ht.kp * (st.htTarget - spun) - ht.kd * wYaw
+        end
+    end
+
     ----------------------------------------------------------------------
     -- Auto-level, descending only.
     ----------------------------------------------------------------------
@@ -543,6 +566,7 @@ function BMX.AirReset(st)
     st.spinPitch = 0
     st.spinRoll  = 0
     st.spinYaw   = 0
+    st.htTarget, st.htDir, st.htHeld = nil, nil, nil
     st.airTime   = 0
     st.airFlown  = 0
     -- Vert flights (VertAir): nothing carried over from the last air.

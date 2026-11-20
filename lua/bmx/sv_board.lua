@@ -619,15 +619,20 @@ local function decode(ply, bike, cmd, down, fwd, side)
     -- But CTRL is also the full-turn modifier of a flip (sh_board.lua): while a
     -- flip may still be picked with W or S down, or once CTRL picked a full turn and
     -- is still held, it is the flip's and not a spin.
-    if not b.duck then b.duckHeld = nil end
-    local picking = b.popAt and not b.flip and (CurTime() - b.popAt) <= T.flipWindow and (b.w or b.s)
-    local spin = air and b.duck and side ~= 0 and not b.grab and not picking and not b.duckHeld
+    -- The flip's state (the pop, the flip, the CTRL that picked it) is the board
+    -- state's (st.board, written by sv_board_tricks.lua), not this key record's.
+    -- A side key let go ends the hold too: CTRL + S picked a 360 shove-it, and A
+    -- or D pressed after it, CTRL still down, is the body 180 of a Bigspin.
+    local bs = st.board or {}
+    if not b.duck or side == 0 then bs.duckHeld = nil end
+    local picking = bs.popAt and not bs.flip and (CurTime() - bs.popAt) <= T.flipWindow and (b.w or b.s)
+    local spin = air and b.duck and side ~= 0 and not b.grab and not picking and not bs.duckHeld
     inp.wheelieMod = spin
     inp.leanTarget = air and (spin and side or 0) or side
 
     -- A grab is RMB in the air with a direction, a pose of G17's.
     -- (not while the deck is still turning: the grab waits for the catch, 1.4.9)
-    inp.pose = (air and b.grab and not (B.FlipTurning and B.FlipTurning(b, CurTime()))) and B.GrabFor(B.Keys(inp)) or nil
+    inp.pose = (air and b.grab and not (B.FlipTurning and B.FlipTurning(bs, CurTime()))) and B.GrabFor(B.Keys(inp)) or nil
 
     -- A hop off a rail is the bike's (sv_grind.lua reads these); the board's own
     -- grind step reads b.jump, so they stay clear.

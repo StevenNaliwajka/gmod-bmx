@@ -5,6 +5,20 @@ The top entry is always the version in `lua/autorun/bmx_init.lua`
 Workshop has it yet, because `main` and the test server move ahead of Steam:
 a Workshop update goes out only when the owner says so.
 
+## 1.4.10 -- not on the Workshop yet
+
+**Skateboard: the 1.4.9 tricks, fixed in the real game**
+
+- Bigspins and the Ghetto Bird now land: CTRL + A / D in the air is a clean half turn of the body, so a 180 fits in a flat-ground ollie (press twice for a 360)
+- Late shove-its count when S or W is pressed just before the catch
+- Grabs wait for the catch in the game too, and CTRL held from a 360 shove-it no longer spins the body until A or D is pressed
+- A flip then a grab ("Kickflip Indy") needs some air: off a ramp, a drop or stairs
+
+Found by the in-game key run (flipshot run 37): the decoder read the flip's state
+from the key record instead of the board state, and an ollie off flat (about half
+a second of air) only spun the body 40 to 65 degrees. New key-ride tests send
+usercmds through the real decoder.
+
 ## 1.4.9 -- on the Workshop 2026-11-20
 
 **Skateboard: more in the air**

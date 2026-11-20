@@ -656,6 +656,9 @@ C.Air = {
     -- as fast as this model says) -- so 16, which gives a 360 off a kicker
     -- some margin. Only RMB + A/D in the air reads it; riding is untouched.
     yawAccel   = 16.0,
+    -- A committed half turn per press of the body spin, { kp, kd }
+    -- (sv_air.lua): the skateboard's (sh_boards.lua). false: the free spin above.
+    halfTurn   = false,
 
     -- Damping so releasing the stick stops the rotation rather than leaving you
     -- spinning like a thrown prop.

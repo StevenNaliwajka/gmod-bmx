@@ -252,7 +252,7 @@ T.test("board: RMB in the air is no grab while a flip still turns, and is one on
     local ply = F.rider(sv, e, { name = "Skater" })
     local IN = require("lib.gmod").IN
     local B = sv.env.BMX.Board
-    local b = B.InputOf(e.input)
+    local b = sv.env.BMX.BoardState(e.st)          -- the flip is the board state's
     e.st.airMode = true
     local now = sv.env.CurTime()
     b.flip = { id = "kickflip", def = B.Flips.kickflip, t0 = now - 0.1, stance = 1, adds = {} }
@@ -275,7 +275,10 @@ T.test("board: CTRL picking a whole-turn flip is not a body spin until it is pre
     local ply = F.rider(sv, e, { name = "Skater" })
     local IN = require("lib.gmod").IN
     local B = sv.env.BMX.Board
-    local b = B.InputOf(e.input)
+    -- The pop, the flip and the CTRL hold are the board STATE's (st.board), where
+    -- sv_board_tricks.lua writes them; the decoder once read them off the key
+    -- record, where nothing writes them, and in the game none of this held.
+    local b = sv.env.BMX.BoardState(e.st)
     e.st.airMode = true
     b.popAt = sv.env.CurTime()
     sv.env.hook.Run("StartCommand", ply, cmd(IN.BACK + IN.MOVELEFT + IN.DUCK))

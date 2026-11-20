@@ -119,10 +119,15 @@ local function upgradeStep(ent, st, b, inp, now)
             return
         end
     end
-    -- caught, still in the air: S or W is a late shove-it (one)
-    if (fresh.s or fresh.w) and not (fresh.s and fresh.w) and B.StateCatchError(f, now) <= T.okAngle then
+    -- caught, still in the air: S or W is a late shove-it (one). Pressed a moment
+    -- before the catch and still held when it comes counts too: in the game the
+    -- press landed a few ticks early and was lost (flipshot run 37, 2026-11-20).
+    if (fresh.s or fresh.w) and not (fresh.s and fresh.w) then f.latePend = fresh.w and "w" or "s" end
+    if f.latePend and not keys[f.latePend] then f.latePend = nil end
+    if f.latePend and not (keys.s and keys.w) and B.StateCatchError(f, now) <= T.okAngle then
         for _, a in ipairs(f.adds) do if a.kind == "late" then return end end
-        local front = fresh.w and true or false
+        local front = f.latePend == "w"
+        f.latePend = nil
         addTurn(f, "late", now, 0, front and math.pi or -math.pi, front)
         hook.Run("BMX_BoardFlipStarted", ent, ent:GetDriver(), "lateshove")
     end

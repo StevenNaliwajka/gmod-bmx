@@ -639,3 +639,36 @@ T.test("flip ride 1.4.9: a grab waits for the catch, then pays with the flip as 
     local got, bailed = popSeq({ { 0.04, "a" }, { 0.06, "ag" }, { 0.2, "ag" }, { 0.08, "" } })
     T.ok(got:find("Kickflip", 1, true) and not bailed, "a kickflip with RMB held through it lands: " .. got .. " " .. tostring(bailed))
 end)
+
+-- THROUGH THE REAL DECODER (1.4.9 fix, flipshot run 37): the in-game run paid a
+-- plain 360 Shove-it for a Bigspin, a plain Kickflip for a late shove-it and a
+-- Kickflip Indy, a Nollie Hardflip for a Ghetto Bird. The rides above use
+-- BF.press, which skips the decoder; these send usercmds as the game does.
+T.test("key ride 1.4.9: a body 180 is one press of CTRL + A, off flat ground; a 360 is two", function()
+    local got = BF.keyRide({ { 0.1, "" }, { 0.1, "ca" }, { 0.5, "" } })
+    T.eq(got, "180", "a tap of CTRL + A after the pop")
+    got = BF.keyRide({ { 0.7, "ca" } })
+    T.eq(got, "180", "held from the pop: still one half turn")
+    got = BF.keyRide({ { 0.1, "" }, { 0.06, "ca" }, { 0.04, "" }, { 0.4, "ca" } })
+    T.eq(got, "360", "pressed twice")
+end)
+
+T.test("key ride 1.4.9: Bigspin and the Ghetto Bird, with the run 37 timings", function()
+    local got = BF.keyRide({ { 0.1, "cs" }, { 0.12, "" }, { 0.35, "ca" } })
+    T.eq(got, "Bigspin", "CTRL + S, then CTRL + A")
+    got = BF.keyRide({ { 0.1, "cs" }, { 0.5, "ca" } })
+    T.eq(got, "Bigspin", "CTRL never let go: A pressed after the pick is the body 180")
+    got = BF.keyRide({ { 0.1, "wa" }, { 0.12, "" }, { 0.35, "cd" } }, true)
+    T.eq(got, "Ghetto Bird", "a nollie hardflip, then CTRL + D")
+end)
+
+T.test("key ride 1.4.9: a late shove-it pressed a moment before the catch still counts", function()
+    T.eq(BF.keyRide({ { 0.1, "a" }, { 0.3, "" }, { 0.3, "s" } }), "Kickflip Late Shove-it", "after the catch")
+    T.eq(BF.keyRide({ { 0.1, "a" }, { 0.15, "" }, { 0.4, "s" } }), "Kickflip Late Shove-it", "held into the catch")
+    T.eq(BF.keyRide({ { 0.1, "sa" }, { 0.6, "sa" } }), "Varial Kickflip", "the S of the pick held on is not a late shove-it")
+end)
+
+T.test("key ride 1.4.9: a flip then a grab is one trick, given the air to hold it", function()
+    local got = BF.keyRide({ { 0.1, "a" }, { 0.35, "" }, { 0.4, "ag" } }, false, { gravity = 250 })
+    T.eq(got, "Kickflip Indy", "caught, then RMB + A held and let go before the landing")
+end)

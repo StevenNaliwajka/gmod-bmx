@@ -134,7 +134,7 @@ BMX.RegisterVehicle({
         -- locked 2-unit wheel is a skid, not a stop.
         Drive = { rearBrake = 0, frontBrake = 0, dragArea = 0.007, maxCadence = 50 },
         Crash = { maxLandAngle = math.rad(35), recoverTime = 0.5 },
-        Air   = { yawAccel = 16 },
+        Air   = { yawAccel = 16, halfTurn = { kp = 150, kd = 22 } },
         -- Popping off a rail is an ollie: a tap is 90 u/s up, a held one 150.
         Grind = { hopSpeed = 150, minHop = 0.6 },
     },

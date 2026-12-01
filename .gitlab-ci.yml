@@ -75,8 +75,13 @@ stages: [validate, deploy-dev, headless, gpu, deploy-prod, publish]
 # Unprotected refs run on the gmod org's own runner instead: a GROUP runner on
 # the CI box itself (VM 110149, tag `gmod`, MGMT Hosting/gmod-branch-runner.sh),
 # which holds no estate keys. Protected refs keep the estate runner unchanged.
+#
+# A TAG THAT IS NOT A RELEASE (archive/*) starts no pipeline: its headless run used to
+# install that old commit on the CI box, and every one had to be cancelled by hand.
 workflow:
   rules:
+    - if: $CI_COMMIT_TAG && $CI_COMMIT_TAG !~ /^v[0-9]/
+      when: never
     - if: $CI_COMMIT_REF_PROTECTED == "true"
       variables: { RUNNER_TAG: deploy }
     - when: always
@@ -85,12 +90,32 @@ workflow:
 default:
   tags: [$RUNNER_TAG]
 
+# ONLY WHEN SOMETHING THE SERVER RUNS CHANGED. A push of documentation alone (the
+# TESTING.md run log, PUBLISHING.md, CHANGELOG.md) cannot move a physics case, yet it
+# borrowed the one game server for ~24 min: 20 of 73 main pipelines in November 2026, 12
+# runner-hours. Every tracked path that is not prose is listed (an anchor, reused by
+# headless:branch and deploy-dev); tools/test-ci-paths.sh fails validate when a new
+# top-level path is in neither list, so nothing new can silently skip the suite. A
+# pipeline not started by a push (web, API, schedule) always runs it.
 headless:
   stage: headless
   tags: [deploy]
   resource_group: gmod-dev
   rules:
     - if: $CI_COMMIT_REF_PROTECTED == "true"
+      changes: &server_paths
+        - addon.json
+        - install.sh
+        - ci-test.sh
+        - .gitlab-ci.yml
+        - .gitattributes
+        - .gitignore
+        - "lua/**/*"
+        - "materials/**/*"
+        - "sound/**/*"
+        - "tests/**/*"
+        - "tools/**/*"
+        - "workshop/**/*"
   # Above bmx-test's own ceiling (BMX_RUN_MAX 2700 s) plus boot, deploy and the
   # two server restarts, so the script's clear "no results after Ns" error fires
   # before GitLab's blunt kill. It was 40m when the suite was a few dozen cases.
@@ -128,8 +153,13 @@ headless:branch:
   tags: [gmod]
   resource_group: gmod-dev
   timeout: 60m
+  # Not on a tag: a release tag names a commit main's headless run has already passed, and
+  # the tag's own run took the game server for another ~24 min (v1.4.6-v1.4.9).
   rules:
+    - if: $CI_COMMIT_TAG
+      when: never
     - if: $CI_COMMIT_REF_PROTECTED != "true"
+      changes: *server_paths
   script:
     - sudo -n /usr/local/bin/bmx-branch-test "$CI_COMMIT_SHA"
 
@@ -174,9 +204,14 @@ gpu-bench:
 # lock: without it a main pipeline's deploy restarted the box in the middle of a
 # branch's headless:branch run, and that run wedged (pipeline 1174, 2026-10-11: its
 # console showed main's version loading half way through the branch's suite). Only
-# this key is added; the rest of the job is the template's.
+# this key is added, and the template's rule narrowed to the paths headless runs on: a
+# documentation push restarted the server (disconnecting anyone riding) to install nothing
+# it runs. The rest of the job is the template's.
 deploy-dev:
   resource_group: gmod-dev
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes: *server_paths
 
 # ---------------------------------------------------------------------------
 # THE PUBLIC GITHUB COPY, where players file issues. Every main pipeline pushes

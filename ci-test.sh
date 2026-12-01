@@ -46,3 +46,8 @@ echo "▶ GPU gate's judge"
 # The budget the real-client benchmarks are held to (tools/bench/gate.py): its parsers on
 # the benchmarks' real lines, and each budget failing what it should and nothing else.
 python3 -m unittest -q tools/bench/test_gate.py
+
+echo "▶ CI path lists"
+# deploy-dev and the headless suite skip a push of prose alone; this keeps the list of
+# paths that run them complete (tools/test-ci-paths.sh).
+bash tools/test-ci-paths.sh

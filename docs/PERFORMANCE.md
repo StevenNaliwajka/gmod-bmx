@@ -23,7 +23,7 @@ again after every change that touches drawing, physics or the rider:
 ## The tools
 
 All of them drive a real Garry's Mod client: `tools/bench/sp.sh` runs it in
-singleplayer on the test client VM (gmod-marionette, an RTX 2070), which is what
+singleplayer on the test client VM (an RTX 2070), which is what
 the players who reported it play.
 
 | Command | What it does |
@@ -335,9 +335,9 @@ rider off the bike, any unposed rider, any riding or first-spawn frame over 16.7
 scene more than 15% slower than `tools/bench/baseline.json` (round 4's numbers). Two
 scenes are new: 8 bot riders in view (`sp.sh riders`, a listen server) and the camera sweep
 held to 30 fps (`sp.sh lowfps`), and `sp.sh p0` times the per-part point mapping against a
-cached basis. The `gpu-bench` job runs it on the gmod org desktop's runner, automatically on
-a `v*` tag. Its first full run was stopped part way (the card was needed back for Revit
-work), so these new scenes have no numbers yet.
+cached basis. The `gpu-bench` job runs it on a GPU runner, automatically on
+a `v*` tag. Its first full run was stopped part way (the shared card was needed back
+for other work), so these new scenes have no numbers yet.
 
 ## Next round
 

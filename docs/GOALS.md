@@ -5,7 +5,7 @@ What is left to do on the BMX addon, most urgent first. First written
 
 **Release rule.** The addon is live on the Steam Workshop (item 3814420080).
 A Workshop update goes out only when the owner says so. GitLab (`main`) and
-the test server (VM 110149, which the pipeline's `deploy-dev` + `headless`
+the test server (which the pipeline's `deploy-dev` + `headless`
 jobs feed) get changes as fast as possible.
 
 **Competing with "Rideable Bicycles"** (Workshop 3810718443): one goal

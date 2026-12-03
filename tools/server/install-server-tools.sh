@@ -10,8 +10,7 @@
 #
 # What it does NOT install is the server itself -- the SteamCMD tree, the
 # systemd unit, server.cfg and the RCON password are the host's business, not
-# the addon's. On the naliwajka estate that lives in MGMT's
-# Hosting/install-gmod-vm.sh; anywhere else, docs/TESTING.md describes it.
+# the addon's: the maintainer's own host setup does it; docs/TESTING.md describes it.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

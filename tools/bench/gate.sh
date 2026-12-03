@@ -13,14 +13,15 @@
 #   lowfps.txt    the camera sweep held to 30 fps, a weak PC's rate (no bad frame)
 # then judges them. Exit 0 pass, 1 a budget broken, 2 the run could not be made.
 #
-# THE CARD. BMX_GPU_CLAIM / BMX_GPU_RELEASE are the commands that borrow and return it:
-# on the gmod org desktop (the CI runner) `webdesk-guest gpu-claim 119158 <min>` and
-# `webdesk-guest gpu-release 119158`, the defaults; from the MGMT box
-#   BMX_GPU_CLAIM="python3 ~/Desktop/MGMT/core/gpu_broker.py claim gmod 119158 120"
-#   BMX_GPU_RELEASE="python3 ~/Desktop/MGMT/core/gpu_broker.py release gmod 119158"
-# The broker refuses while the card's home box is busy (Revit open); the claim is retried
-# every minute for BMX_GPU_WAIT minutes (default 60). The card and the client are always
-# given back, pass or fail (the trap).
+# THE CLIENT. sp.sh drives it: BMX_SP_CLIENT (its ssh target) and BMX_SP_GMOD /
+# BMX_SP_WORKSHOP (its garrysmod folder and Workshop content folder) must be set.
+#
+# THE CARD. BMX_GPU_CLAIM / BMX_GPU_RELEASE are the commands that borrow and return it,
+# when the client VM shares a GPU with another machine (the CI job sets them). The claim
+# command answers in JSON ("ok": true / false) and is retried every minute for
+# BMX_GPU_WAIT minutes (default 60) while it refuses. Unset: no card to borrow, the
+# client is used as it is. The card and the client are always given back, pass or fail
+# (the trap).
 #
 # BMX_GATE_KEEP=1 leaves the card borrowed and the client as it is at the end, for more
 # checks by hand (tools/bench/netdemo.sh, sp.sh p0); then `sp.sh restore` and the release.
@@ -32,8 +33,8 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 OUT="${1:-$ROOT/bench-out}"
 mkdir -p "$OUT"
 SP="$HERE/sp.sh"
-CLAIM="${BMX_GPU_CLAIM:-webdesk-guest gpu-claim 119158 150}"
-RELEASE="${BMX_GPU_RELEASE:-webdesk-guest gpu-release 119158}"
+CLAIM="${BMX_GPU_CLAIM:-}"
+RELEASE="${BMX_GPU_RELEASE:-true}"
 SKIP=" ${BMX_GATE_SKIP:-} "
 claimed=0
 log() { printf '[gate %s] %s\n' "$(date +%H:%M:%S)" "$*"; }
@@ -52,11 +53,15 @@ trap cleanup EXIT
 # is being handed over and the client VM starts in a minute or two; sp.sh ready waits).
 granted() { local out; out="$($CLAIM 2>&1)"; echo "$out"
             ! grep -q '"ok": *false' <<<"$out" && grep -q '"ok": *true' <<<"$out"; }
-log "borrowing the GPU: $CLAIM"
-for i in $(seq 1 "${BMX_GPU_WAIT:-60}"); do
-  if granted; then claimed=1; break; fi
-  log "refused (attempt $i), again in a minute"; sleep 60
-done
+if [ -z "$CLAIM" ]; then
+  log "no BMX_GPU_CLAIM: the client's GPU is used as it is"; claimed=1
+else
+  log "borrowing the GPU: $CLAIM"
+  for i in $(seq 1 "${BMX_GPU_WAIT:-60}"); do
+    if granted; then claimed=1; break; fi
+    log "refused (attempt $i), again in a minute"; sleep 60
+  done
+fi
 [ "$claimed" = 1 ] || { log "never got the GPU"; exit 2; }
 
 "$SP" ready || { log "the client never came up"; exit 2; }
@@ -69,8 +74,8 @@ if [ "$up" != 1 ]; then
   # 2026-11-11, never reached a session twice in 12 min, and the client was off again, with
   # the card, before anyone could look).
   log "the game never reached a session; the client's last words:"
-  CLV="${BMX_SP_CLIENT:-marionette@10.9.1.58}"
-  GV="${BMX_SP_GMOD:-/home/marionette/.steam/debian-installation/steamapps/common/GarrysMod/garrysmod}"
+  CLV="${BMX_SP_CLIENT:?set BMX_SP_CLIENT}"
+  GV="${BMX_SP_GMOD:?set BMX_SP_GMOD}"
   ssh -o BatchMode=yes "$CLV" "tail -n 25 /tmp/gmod-sp.log; echo ---; tail -n 40 $GV/console.log" 2>&1 | sed 's/^/    /'
   exit 2
 fi

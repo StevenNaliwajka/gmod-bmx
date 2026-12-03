@@ -12,9 +12,9 @@ check() {  # want, answer
   if granted >/dev/null; then got=yes; else got=no; fi
   [ "$got" = "$1" ] && echo "  ok   $3" || { echo "  FAIL $3 (got $got)"; fail=1; }
 }
-check no  '{"ok": false, "error": "refused: the GPU is in use ...", "holder": 110130, "busy": "revit.exe is running on it"}' "a refusal (Revit open) is not a grant"
-check yes '{"ok": true, "card": "sen4-rtx2070", "holder": 119158, "detail": "VM 119158 already holds it"}' "already held is a grant"
-check yes '{"ok": true, "card": "sen4-rtx2070", "queued": true, "from": 110130, "to": 119158}' "a queued handover is a grant"
+check no  '{"ok": false, "error": "refused: the GPU is in use ...", "holder": 110130, "busy": "another VM is using it"}' "a refusal (card busy) is not a grant"
+check yes '{"ok": true, "card": "gpu0", "holder": 119158, "detail": "VM 119158 already holds it"}' "already held is a grant"
+check yes '{"ok": true, "card": "gpu0", "queued": true, "from": 110130, "to": 119158}' "a queued handover is a grant"
 check no  '{"job": "3e7f", "ok": true, "detail": {"ok": false, "error": "refused"}}' "the desktop relay's wrapper around a refusal is not a grant"
 check yes '{"job": "3e7f", "ok": true, "detail": {"ok": true, "holder": 119158}}' "the relay's wrapper around a grant is"
 check no  'cannot reach this machine'"'"'s broker' "no answer is not a grant"

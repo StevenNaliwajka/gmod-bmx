@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Drive a SINGLEPLAYER session on a test client (the gmod-marionette VM by default): the
+# Drive a SINGLEPLAYER session on a test client (a Linux GMod client reached over ssh): the
 # setup most players report from, every Workshop subscription mounted, no Steam login
 # needed. The addon under test goes in as a legacy addon folder and the Workshop copy of
 # BMX is moved aside while it runs (put back by `restore`). BMX_SP_CLEAN=1 (the default)
@@ -26,10 +26,16 @@
 #   tools/bench/sp.sh lowfps [FPS] [passes]   the camera sweep with the game held to FPS (30), a weak PC
 #   tools/bench/sp.sh ready           wait for the client VM to answer ssh and its Steam to be up
 #   tools/bench/sp.sh restore         quit, remove what install added, put the Workshop copy back
+#
+# Needs (no defaults, they are your machine's):
+#   BMX_SP_CLIENT     ssh target of the client, e.g. you@<client-host>
+#   BMX_SP_GMOD       its garrysmod folder, e.g. ~/.steam/debian-installation/steamapps/common/GarrysMod/garrysmod
+#                     written out in full (no ~)
+#   BMX_SP_WORKSHOP   its Workshop content folder (.../steamapps/workshop/content/4000), in full
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
-CL="${BMX_SP_CLIENT:-marionette@10.9.1.58}"
+CL="${BMX_SP_CLIENT:?set BMX_SP_CLIENT to the ssh target of the test client (you@<client-host>)}"
 # The Steam runtime the game runs in, picked on the client. A Steam update (2026-11-12) left
 # ubuntu12_32/steam-runtime a stub ("This is not a complete version of the legacy Steam Runtime;
 # try steamapps/common/LegacySteamRuntime"), and client.so lost NSS, gconf, libpng12, libgcrypt11:
@@ -37,8 +43,8 @@ CL="${BMX_SP_CLIENT:-marionette@10.9.1.58}"
 # copy Steam kept as steam-runtime.old if it is a full one, then whatever is there.
 # BMX_SP_RUNTIME overrides it.
 RTSEL="rt='${BMX_SP_RUNTIME:-}'; "'if [ -z "$rt" ]; then for c in ~/.steam/debian-installation/steamapps/common/LegacySteamRuntime/run.sh ~/.steam/steam/steamapps/common/LegacySteamRuntime/run.sh; do [ -x "$c" ] && rt=$c && break; done; fi; u=~/.steam/steam/ubuntu12_32; if [ -z "$rt" ]; then rt=$u/steam-runtime/run.sh; if [ -L "$rt" ] && [ -d $u/steam-runtime.old/i386/usr/lib ] && [ -x $u/steam-runtime.old/run.sh ]; then rt=$u/steam-runtime.old/run.sh; fi; fi'
-G="${BMX_SP_GMOD:-/home/marionette/.steam/debian-installation/steamapps/common/GarrysMod/garrysmod}"
-WS="${BMX_SP_WORKSHOP:-/home/marionette/.steam/debian-installation/steamapps/workshop/content/4000}"
+G="${BMX_SP_GMOD:?set BMX_SP_GMOD to the garrysmod folder of the client (a full path)}"
+WS="${BMX_SP_WORKSHOP:?set BMX_SP_WORKSHOP to the steamapps/workshop/content/4000 folder (a full path)}"
 BMX_WS=3814420080
 r() { ssh -o BatchMode=yes "$CL" "$@"; }
 cmd() { printf '%s\n' "$1" | r "cat >> $G/data/probe/cmd.txt"; }

@@ -10,7 +10,7 @@
 # drop-in, mode and gamemode removed, the server restarted on sandbox.
 #
 # The mode's source is fetched into /opt/gmod/src/gmod-bmx-mode with that checkout's own
-# read-only project token (MGMT Setup/gitlab-project-credential.sh, ACCESS_LEVEL=20).
+# read-only (Reporter) project token.
 #
 # Exit codes are bmx-test's, plus 1 when the mode's cases never ran (the gamemode did not
 # load, and GMod fell back to sandbox without a word).

@@ -172,7 +172,7 @@ IP="$(ip -4 -o route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="
 rcon() { GMOD_RCON_PASSWORD="$PW" python3 "$RCON" --host "$IP" "$@" 2>&1; }
 
 # --- 3. restart, on the TEST map ----------------------------------------------
-# The server's play map is set by its unit (GMOD_MAP, a drop-in MGMT owns) and
+# The server's play map is set by its unit (GMOD_MAP, a drop-in the host owns) and
 # may be anything -- a skatepark, say. The suite needs gm_flatgrass: its cases
 # look for a long flat run of ground and would measure the map, not the bike.
 # So the run gets its own map through a RUNTIME drop-in, named to sort last so

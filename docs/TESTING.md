@@ -206,7 +206,7 @@ fails.
 ### In a real game, on a GPU
 
 The shim counts; it cannot time the engine. `tools/bench/sp.sh` drives a real Garry's
-Mod client in singleplayer (the GPU test client, gmod-marionette): `probe` times every
+Mod client in singleplayer (the GPU test client): `probe` times every
 BMX hook and each vehicle's Draw in staged scenes, `parked TAG` adds a line profile of
 the addon's Lua, `probe_addon/lua/svprobe.lua` times the server half (the same process
 in singleplayer), and `camsweep` checks the rider and the camera for every vehicle from
@@ -228,8 +228,7 @@ not run). The judge's own tests (`tools/bench/test_gate.py`, `test-gate-claim.sh
 `ci-test.sh`. Record a new baseline only from a run you have read:
 `python3 tools/bench/gate.py baseline bench-out > tools/bench/baseline.json`.
 
-**The first whole gate run** (2026-11-11, 23:57-00:36, after the Revit sessions on 110130
-were done) failed 33 checks. 28 were the harness's: the spawns bench left its last vehicle,
+**The first whole gate run** (2026-11-11, 23:57-00:36, once the shared GPU was free) failed 33 checks. 28 were the harness's: the spawns bench left its last vehicle,
 the skateboard, ridden round its circle with the player on it, and every features scene
 after it measured that board too (+12 ms/s of server physics, "idle" included). The spawns
 bench now puts everything away at its end, features clears whatever is left and says so,
@@ -242,9 +241,9 @@ ordinary frame: every joint starts from the animation's pose), which took the fi
 the mini, penny and unicycle to 17.5-21.8 ms. `test_perf_client.lua` holds the mount frame at
 today's level; a cap on poses a frame halved it but starved a rider posed twice at one time,
 so it was not shipped. The network demo did not run: the client's connects to the CI
-server never arrived (the router drops traffic between networks unless MGMT's
-service-needs declares the path, and none is declared from the gmod network to
-10.0.1.49 udp 27015); netdemo.sh now checks that first and stops in seconds.
+server never arrived (the router drops traffic between networks unless a path is
+opened, and none was open from the client's network to the server's udp 27015);
+netdemo.sh now checks that first and stops in seconds.
 
 **The second whole run** (2026-11-11 01:56-02:30, with 2238ca6) failed 4: every features
 scene in budget (idle 0.64 ms/s, riding stock 13.0), 8 riders in view 80 fps and 32.2 ms at
@@ -262,9 +261,9 @@ all in pass 2), in this run only and not judged. The camera sweep now times ever
 the vehicle's Draw each frame and names the three dearest in a slow frame's note, so the next
 run says whether the e-bike's frame is the addon's Lua or the engine.
 
-**The fourth run** (17:16-17:47; queued behind a devloop-corpus Revit job, and before that
-behind 110130's QEMU guest agent, which had not come back after a restart: the broker cannot
-ask what the VM runs and refuses, fails closed) failed 4. The e-bike's frame (64.7 ms, pass 2,
+**The fourth run** (17:16-17:47; queued behind another job on the shared GPU, and before that
+behind the GPU broker, which could not ask the card's other VM what it runs and refused,
+failing closed) failed 4. The e-bike's frame (64.7 ms, pass 2,
 pedalling) had 1.5 ms of BMX Lua in it (RiderMotion 0.8, the vehicle's Draw 0.5, HUD 0.2),
 no collection and no build: an ENGINE stall, not the addon's Lua; what the engine loads the
 first time (a sound, a texture, a shader for that view) is the next question, and it needs a
@@ -337,8 +336,7 @@ tick is on the minute, 13 s off). It is the engine's or the client box's, at ten
 whatever is ridden; not the addon. The gate still reports it as it is.
 
 **Run 16** (15:08-15:44) held 287 of 292, and the NETWORK DEMO RAN for the first time (the
-owner opened gmod-marionette -> CI server udp/27015 on 2026-11-12, MGMT
-feat/gmod-netdemo-path). The ten-minute frame (65.4 ms on the e-bike, 601 s in) was set
+owner opened the test client -> CI server udp/27015 on 2026-11-12). The ten-minute frame (65.4 ms on the e-bike, 601 s in) was set
 aside and reported, as decided. Failing: the session's first ride (stock 29.1 ms), the
 first-ride frame of three spawns (fixie 23.0, mini 19.7, city 17.5: 66-74 skeleton poses,
 so the warm start did NOT apply there, where offline it gives 20-22 after any bike; the
@@ -646,7 +644,7 @@ vertices) and microseconds a vertex. Spawn a vehicle kind not yet seen this sess
 cost a vertex says how far to lower MAX_TRIS in cl_bikemesh.lua (each mesh is a draw
 call: at 4096 one BMX in view is 56 Mesh:Draw a frame, 50 with one mesh a bucket).
 
-Done on a real client, 2026-10-20 (the gmod-marionette: a 32-bit LuaJIT client that
+Done on a real client, 2026-10-20 (the GPU test client: a 32-bit LuaJIT client that
 renders at about 20 fps, so a frame is 50 ms whatever the Lua costs; BMX's own client
 work was timed separately, by wrapping every BMX hook and the vehicles' Draw / Think):
 - The model build, singleplayer on gm_flatgrass, each vehicle kind spawned in view in
@@ -734,7 +732,7 @@ no progress. A headless box is empty by definition, so this is not optional.
 
 **The addon must be readable by the user the server runs as.** If it is not, the
 addon does not load and *nothing says so* -- srcds starts, answers RCON and
-reports itself healthy. On this estate `addons/` itself was left `drwx------
+reports itself healthy. On the test server `addons/` itself was left `drwx------
 root:root` by a rebuild, and three weeks of "the server is up" meant nothing.
 `bmx-test` waits for the addon's own load line before it believes anything.
 

@@ -135,7 +135,7 @@ replay restoring the networked velocity and friction (`m_flFriction` in the play
 send table), the order StartCommand, weapon switch, view angles, SetupMove, and `BMXSkateFlags`
 arriving with the snapshot it belongs to (the NW vars are not predicted) are the assumptions.
 
-**Run on a real client, 2026-10-19** (the gmod-marionette, 20 fps, on a CI-box LAN server at 66
+**Run on a real client, 2026-10-19** (the GPU test client, 20 fps, on a CI-box LAN server at 66
 tick; the skater driven from CreateMove; every predicted and every server command logged and
 matched by command number; `cl_showerror` prints on screen only, never to console.log). Before
 (1.3.6) against after, at 100 / 200 ms:

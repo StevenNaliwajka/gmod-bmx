@@ -126,7 +126,7 @@ work on every skatepark map on day one.
   `board_kickflip_lands`, `board_50_50_on_rail`, `board_manual_holds`,
   `board_drops_in_to_quarter`, `board_bails_on_bad_catch`, and the `crowd` case
   with 25 boards (≥ 66 tps).
-- Human: ride sessions on the player test server (VM 119149) with
+- Human: ride sessions on the player test server with
   `bmx_debug 1`, using the same `docs/TUNING.md` process as the bike.
 
 ## Milestones

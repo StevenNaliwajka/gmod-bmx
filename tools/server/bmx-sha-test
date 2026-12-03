@@ -6,7 +6,7 @@
 # because the lock was only taken by bmx-test, after the install. So the checkout, the
 # install and the run all happen while this holds /run/lock/bmx-test.lock.
 #
-# Used by the main pipeline's headless job and by MGMT's bmx-branch-test (the branch
+# Used by the main pipeline's headless job and by the host's bmx-branch-test (the branch
 # runner's one sudo command). Installed by tools/server/install-server-tools.sh.
 set -euo pipefail
 SHA="${1:-}"

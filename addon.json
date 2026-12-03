@@ -17,6 +17,7 @@
         "*.md",
         "LICENSE",
         ".gitignore",
+        ".gitattributes",
         "workshop/*",
         "sound/bmx/LICENSE.txt"
     ]

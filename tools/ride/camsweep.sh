@@ -11,7 +11,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
-HOST="${BMX_STUDIO_HOST:-test-gmod.naliwajka.com}"
+HOST="${BMX_STUDIO_HOST:?set BMX_STUDIO_HOST to your test server (a host name; root ssh to it unless BMX_STUDIO_SSH says otherwise)}"
 PORT="${BMX_STUDIO_PORT:-27016}"
 SSH="${BMX_STUDIO_SSH:-root@$HOST}"
 GMOD="${BMX_STUDIO_GMOD:-/opt/gmod/garrysmod}"

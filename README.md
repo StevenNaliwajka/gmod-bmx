@@ -37,9 +37,9 @@ own repositories:
 
 | Piece | Repository | What it is |
 |---|---|---|
-| **BMX** | gmod/gmod-bmx (this) | The vehicle mod. Workshop item 3814420080. |
-| **BMX (Mode)** | gmod/gmod-bmx-mode | The gamemode (`gamemodes/bmx`, derives sandbox): SKATE, Trick Attack, Combo Mambo, personal bests and the leaderboard, the trick bot. |
-| **petopia_bmx_fall** | gmod/petopia_bmx_fall | The map: an original compiled BSP of the park, plus its city (buildings, trains, ads, the autumn mood). |
+| **BMX** | [gmod-bmx](https://github.com/StevenNaliwajka/gmod-bmx) (this) | The vehicle mod. Workshop item 3814420080. |
+| **BMX (Mode)** | [gmod-bmx-mode](https://github.com/StevenNaliwajka/gmod-bmx-mode) | The gamemode (`gamemodes/bmx`, derives sandbox): SKATE, Trick Attack, Combo Mambo, personal bests and the leaderboard, the trick bot. |
+| **petopia_bmx_fall** | [petopia_bmx_fall](https://github.com/StevenNaliwajka/petopia_bmx_fall) | The map: an original compiled BSP of the park, plus its city (buildings, trains, ads, the autumn mood). |
 
 The mode and the map use only this addon's public API: the `BMX_*` hooks,
 `BMX.Settings`, `BMX.AddPrivilege`, `BMX.Launch` and `BMX.Test`
@@ -51,8 +51,10 @@ The mode and the map use only this addon's public API: the `BMX_*` hooks,
 
 **Players:** subscribe to
 [BMX Bike on the Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3814420080).
-There is no content dependency beyond base Garry's Mod -- including the audio,
-which is all base-game paths rather than shipped files.
+There is no content dependency beyond base Garry's Mod. Most sounds are
+base-game paths; the ones the addon makes itself (the bell, horn, freewheel
+tick, engines and rolling wheels, ~2 MB in `sound/bmx/`, synthesised by
+`tools/sound/make_sounds.py`) ship with it and need nothing mounted.
 
 **Servers:** add Workshop item `3814420080` to your server's collection
 (`host_workshop_collection`), or put a checkout of this repository in
@@ -323,24 +325,44 @@ The short version, with the long version in [docs/DESIGN.md](docs/DESIGN.md):
 - **Server-authoritative.** GMod has no vehicle prediction API. High-ping riders
   will feel it. That is a property of the engine, not a shortcut here.
 
-## Repository layout
+## Key files
+
+Not every file: `lua/bmx/` alone holds about a hundred. These are the ones to
+read first. The prefix says where a file runs: `sh_` both realms, `sv_` the
+server, `cl_` the client.
 
 ```
 lua/autorun/bmx_init.lua      loader; the file order is a design decision
 lua/bmx/sh_config.lua         every tunable number, with its derivation
 lua/bmx/sh_util.lua           maths, and the force-couple torque helper
+lua/bmx/sh_vehicles.lua       the vehicle platform: what a vehicle is, as data
 lua/bmx/sh_bikes.lua          the bike registry
+lua/bmx/sv_physics.lua        the substep, and the order it runs in
 lua/bmx/sv_wheel.lua          raycast wheel: suspension + tyre
 lua/bmx/sv_balance.lua        lean PD, derived steering, wheelie/stoppie hold
 lua/bmx/sv_air.lua            air control and trick accounting
-lua/bmx/sv_physics.lua        the substep, and the order it runs in
 lua/bmx/sv_input.lua          usercmd decoding
 lua/bmx/sv_seat.lua           mount/dismount in every way it can happen
+lua/bmx/sv_grind.lua          rails and ledges: lock on, slide, hop off
+lua/bmx/sh_tricks.lua         the trick registry (sv_tricks.lua: tailwhips, barspins, poses)
+lua/bmx/sv_combo.lua          combos and their multiplier
+lua/bmx/sv_motor.lua          the motor drives (e-bike, e-moto, dirt bike, moped)
+lua/bmx/sh_board.lua          the skateboard (sv_board*.lua, cl_board.lua)
+lua/bmx/sh_park.lua           park pieces as geometry (sv_park.lua places and saves them)
+lua/bmx/sh_settings.lua       every player and admin setting (the Options > BMX menu)
+lua/bmx/sh_permissions.lua    who may do what, through CAMI
 lua/bmx/sv_rules.lua          server settings: bike limit, scoring and combos on/off
-lua/bmx/sv_debug.lua          tuning stream and the units self-test
+lua/bmx/sh_sound.lua          every sound the addon plays (its own are in sound/bmx/)
+lua/bmx/cl_bikegeo.lua        each vehicle as a 3D model built from code (cl_geo_*.lua, cl_bikemesh.lua)
+lua/bmx/cl_rider.lua          the rider's body on the bike
 lua/bmx/cl_view.lua           chase camera
 lua/bmx/cl_hud.lua            rider HUD and tuning overlay
-lua/entities/bmx_base/        the entity
+lua/bmx/cl_replay.lua         replays and the clip camera
+lua/bmx/sv_debug.lua          tuning stream and the units self-test
+lua/bmx/sv_test.lua           the headless harness (cases in sv_test_cases.lua)
+lua/entities/bmx_base/        the vehicle entity (other entities: rack, rental, park piece, filmer)
+lua/weapons/                  the skateboard, the skates, the lock and the build tool
+sound/bmx/                    the addon's own synthesised sounds
 tools/syntax-check.sh         parse everything with a real Lua 5.1 front end
 tools/run-tests.sh            the offline suite (tests/)
 tests/lib/gmod.lua            the Garry's Mod shim it runs against

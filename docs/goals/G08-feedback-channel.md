@@ -6,7 +6,7 @@ detail, but it shows how far along they are: they have **structured issue
 templates** (bug, suggestion, tuning feedback with a "tuning dump" field), and
 their players use them. 12 of their 16 issues came from that process.
 
-**Us today:** the repo is on a LAN GitLab (`gitlab.lan`) that players can't
+**Us then (2026-10-07):** the repo was on a private GitLab that players couldn't
 reach. The Workshop page is our only channel, and it has no comments yet. We
 have `bmx_dump_config`, which is the same idea as their tuning dump.
 

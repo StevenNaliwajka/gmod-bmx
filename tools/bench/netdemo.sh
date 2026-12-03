@@ -4,6 +4,10 @@
 #
 #   tools/bench/netdemo.sh            (after tools/bench/sp.sh install on the GPU client)
 #
+# Needs BMX_NET_SERVER (the game server's ssh target, as root), BMX_NET_ADDR
+# (its game address, <server-host>:27015) and sp.sh's BMX_SP_CLIENT / BMX_SP_GMOD /
+# BMX_SP_WORKSHOP. No defaults: they are your machines'.
+#
 # 1. The CI game server (BMX_NET_SERVER, root ssh) is borrowed: bmx-test's lock
 #    (/run/lock/bmx-test.lock) is held for the whole demo, so no pipeline restarts it under
 #    the client, and it is restarted on gm_flatgrass through a runtime drop-in with
@@ -17,10 +21,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 OUT="${1:-$ROOT/bench-out}"
 mkdir -p "$OUT"
-SV="${BMX_NET_SERVER:-root@10.0.1.49}"
-SV_ADDR="${BMX_NET_ADDR:-10.0.1.49:27015}"
-CL="${BMX_SP_CLIENT:-marionette@10.9.1.58}"
-G="${BMX_SP_GMOD:-/home/marionette/.steam/debian-installation/steamapps/common/GarrysMod/garrysmod}"
+SV="${BMX_NET_SERVER:?set BMX_NET_SERVER to the ssh target of the game server, as root}"
+SV_ADDR="${BMX_NET_ADDR:?set BMX_NET_ADDR to the address of the game server (<server-host>:27015)}"
+CL="${BMX_SP_CLIENT:?set BMX_SP_CLIENT to the ssh target of the test client (you@<client-host>)}"
+G="${BMX_SP_GMOD:?set BMX_SP_GMOD to the garrysmod folder of the client (a full path)}"
 SG=/opt/gmod/garrysmod
 s() { ssh -o BatchMode=yes "$SV" "$@"; }
 c() { ssh -o BatchMode=yes "$CL" "$@"; }
@@ -36,8 +40,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# CAN THE CLIENT REACH THE SERVER AT ALL? The estate drops traffic between networks unless a
-# path is declared (MGMT Config/service-needs.json): the first run (2026-11-11) waited 7 min
+# CAN THE CLIENT REACH THE SERVER AT ALL? A router that drops traffic between networks unless
+# a path is opened stops the demo cold: the first run (2026-11-11) waited 7 min
 # for a client whose connects never arrived ("Connection failed after 6 retries") while a
 # query from another network was answered. So the client asks the server for its info first
 # (an A2S query, answered whatever the map or the lock) and this stops at once if it cannot.
@@ -50,7 +54,7 @@ log "checking the client reaches $SV_ADDR (udp)"
 ok=0; for _ in $(seq 1 12); do reach && { ok=1; break; }; sleep 10; done
 if [ "$ok" != 1 ]; then
   log "the client ($CL) gets no answer from $SV_ADDR over udp: the router has no path from its network"
-  log "to the game server (MGMT Config/service-needs.json declares paths). Not run."
+  log "to the game server (open udp/27015 between them). Not run."
   trap - EXIT
   exit 2
 fi

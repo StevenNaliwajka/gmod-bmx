@@ -32,7 +32,7 @@ The Skateboard weapon is shot as the skateboard it puts down.
 
 ## Shooting
 
-You need a test server running this addon (`test-gmod`), with a human connected:
+You need a test server running this addon (`BMX_STUDIO_HOST`), with a human connected:
 the client is what renders. You also need ssh to the server, and Python with
 Pillow and numpy.
 
@@ -43,8 +43,8 @@ Pillow and numpy.
 It writes straight into `materials/entities/`. Look at them before you commit:
 a picture of the wrong thing is worse than none.
 
-Settings (environment variables): `BMX_STUDIO_HOST`, `BMX_STUDIO_PORT` (27016),
-`BMX_STUDIO_SSH` (`root@host`), `BMX_STUDIO_GMOD` (`/opt/gmod/garrysmod`),
+Settings (environment variables): `BMX_STUDIO_HOST` (required, no default),
+`BMX_STUDIO_PORT` (27016), `BMX_STUDIO_SSH` (default: root on the host), `BMX_STUDIO_GMOD` (`/opt/gmod/garrysmod`),
 `BMX_STUDIO_OWNER` (the player who renders; default the first human) and
 `BMX_STUDIO_RAW` (keep the raw pairs here).
 

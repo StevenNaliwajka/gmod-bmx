@@ -1,25 +1,32 @@
 #!/usr/bin/env bash
-# Publish to the Steam Workshop through the gmod-marionette VM (119158): the
-# standard route since 2026-10-10 (owner's decision, docs/PUBLISHING.md).
+# MAINTAINER-ONLY. Publish to the Steam Workshop through a separate GMod client
+# machine (the "marionette": a Linux VM whose Steam client is signed in as the
+# item owner's account). Nothing here works without that machine; set:
+#
+#   BMX_PUBLISH_HOST   ssh target of the client machine (required)
+#   BMX_TOOLS_SRC      where to scp gmad + libsteam_api.so from if ~/sdk/gmod-tools
+#                      lacks them, e.g. <server>:/opt/gmod/bin/linux64 (optional)
+#   BMX_GPU_BROKER     a command answering `gpu <vm>`, `gpu-claim <vm> <min>` and
+#                      `gpu-release <vm>` in JSON, if the client must borrow a GPU
+#                      first (optional; unset = the client is always up)
+#   BMX_GPU_VM         the client's VM id for that broker
 #
 #   tools/workshop_marionette.sh bmx --ref <sha> --note "what changed"
 #   tools/workshop_marionette.sh bmx --page-only
 #   tools/workshop_marionette.sh bmx --ref <sha> --dry-run    # pack and check here, touch nothing
 #
-# Every argument goes to tools/workshop_sync.py. The marionette's Steam client
-# is signed in as ConvexBurrito5 and kept in OFFLINE mode, so its game client
-# can join the LAN test server; it goes online only for the upload.
+# Every argument goes to tools/workshop_sync.py. The client's Steam is kept in
+# OFFLINE mode, so its game client can join a LAN test server; it goes online
+# only for the upload.
 #
 # In order:
 #   1. a dry run HERE (packs, checks the whitelist and the gallery); with
 #      --dry-run it stops there
-#   2. refuses while ConvexBurrito5 is in a game: the upload starts a Garry's
-#      Mod session, and Steam signs one of the two out ("Logged In Elsewhere")
-#   3. asks (unless --yes), then borrows sen4's GPU for the marionette
-#      (webdesk-guest gpu-claim). THIS SHUTS DOWN win11-marionette, another
-#      org's desktop, for as long as it is held
+#   2. refuses while the owner's account is in a game: the upload starts a
+#      Garry's Mod session, and Steam signs one of the two out ("Logged In Elsewhere")
+#   3. asks (unless --yes), then borrows the GPU for the client (BMX_GPU_BROKER)
 #   4. copies gmad + libsteam_api.so and the item repos (as they are on this
-#      desktop: the gallery comes from the working tree) to ~/GMod there
+#      machine: the gallery comes from the working tree) to ~/GMod there
 #   5. Steam online, the upload, Steam back offline
 #   6. gives the GPU back. 5's "back offline" and 6 also run on any failure
 #      or Ctrl-C.
@@ -29,8 +36,10 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DESKTOP="${BMX_DESKTOP:-$(cd "$ROOT/.." && pwd)}"   # holds gmod-bmx, petopia_bmx_fall, gmod-bmx-mode
-VM=119158
-HOST=marionette                                       # ssh alias (org desktop access)
+HOST="${BMX_PUBLISH_HOST:?set BMX_PUBLISH_HOST to the ssh target of the GMod client that uploads (maintainer-only script, see its header)}"
+BROKER="${BMX_GPU_BROKER:-}"
+VM="${BMX_GPU_VM:-}"
+[ -z "$BROKER" ] || [ -n "$VM" ] || { echo "workshop_marionette: BMX_GPU_BROKER is set, so set BMX_GPU_VM too" >&2; exit 1; }
 MINUTES="${BMX_GPU_MINUTES:-30}"
 OWNER=76561198170324345                               # ConvexBurrito5
 TOOLS="$HOME/sdk/gmod-tools"
@@ -55,8 +64,9 @@ done
 # 1. Dry run here. workshop_sync packs from each repo's --ref (default
 # origin/main), so fetch first.
 if [ ! -x "$TOOLS/gmad" ] || [ ! -f "$TOOLS/libsteam_api.so" ]; then
+    [ -n "${BMX_TOOLS_SRC:-}" ] || die "no gmad / libsteam_api.so in $TOOLS: copy them there or set BMX_TOOLS_SRC=<host>:<dir>"
     mkdir -p "$TOOLS"
-    scp -q -o BatchMode=yes gmod:/opt/gmod/bin/linux64/gmad gmod:/opt/gmod/bin/linux64/libsteam_api.so "$TOOLS/"
+    scp -q -o BatchMode=yes "$BMX_TOOLS_SRC/gmad" "$BMX_TOOLS_SRC/libsteam_api.so" "$TOOLS/"
     chmod +x "$TOOLS/gmad"
 fi
 for r in "${items[@]}"; do git -C "$DESKTOP/$r" fetch -q origin; done
@@ -72,7 +82,7 @@ state="$(curl -s --max-time 15 "https://steamcommunity.com/profiles/$OWNER/?xml=
 
 # 3. Ask, then the GPU.
 if [ "$yes" != 1 ]; then
-    read -r -p "Upload to the Steam Workshop as ConvexBurrito5 (shuts win11-marionette down meanwhile)? Type YES: " ok
+    read -r -p "Upload to the Steam Workshop as ConvexBurrito5 ? Type YES: " ok
     [ "$ok" = YES ] || die "not uploaded"
 fi
 jget() { python3 -I -c 'import sys,json; d=json.load(sys.stdin)["detail"]; print(d.get(sys.argv[1], ""))' "$1"; }
@@ -97,22 +107,22 @@ EOF
 }
 cleanup() {
     if [ "$online" = 1 ]; then
-        steam_mode 1 || echo "WARNING: the marionette's Steam may still be ONLINE: set WantsOfflineMode 1 by hand" >&2
+        steam_mode 1 || echo "WARNING: the client's Steam may still be ONLINE: set WantsOfflineMode 1 by hand" >&2
     fi
     if [ "$claimed" = 1 ]; then
-        webdesk-guest gpu-release "$VM" >/dev/null || echo "WARNING: release the GPU by hand: webdesk-guest gpu-release $VM" >&2
+        $BROKER gpu-release "$VM" >/dev/null || echo "WARNING: release the GPU by hand: $BROKER gpu-release $VM" >&2
     fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-if [ "$(webdesk-guest gpu "$VM" | jget holder)" != "$VM" ]; then
-    # A claim right after win11-marionette boots fails its idle check; retry.
+if [ -n "$BROKER" ] && [ "$($BROKER gpu "$VM" | jget holder)" != "$VM" ]; then
+    # A claim right after the card's other user boots fails its idle check; retry.
     for try in 1 2 3; do
-        [ "$(webdesk-guest gpu-claim "$VM" "$MINUTES" | jget ok)" = True ] && { claimed=1; break; }
+        [ "$($BROKER gpu-claim "$VM" "$MINUTES" | jget ok)" = True ] && { claimed=1; break; }
         [ "$try" = 3 ] || { echo "GPU claim refused, retrying in 60 s"; sleep 60; }
     done
-    [ "$claimed" = 1 ] || die "the GPU claim was refused (webdesk-guest gpu $VM says why)"
+    [ "$claimed" = 1 ] || die "the GPU claim was refused ($BROKER gpu $VM says why)"
 fi
 echo "waiting for $HOST..."
 timeout 420 bash -c "until ${SSH[*]} $HOST true 2>/dev/null; do sleep 6; done" || die "$HOST did not come up"
@@ -127,7 +137,7 @@ tar -C "$DESKTOP" -cf - "${items[@]}" \
 online=1
 steam_mode 0
 # The command goes in on stdin to bash, so the note's quoting (printf %q) never
-# depends on the marionette's login shell.
+# depends on the client's login shell.
 {
     printf '%s' 'export XDG_RUNTIME_DIR=/run/user/$(id -u); cd ~/GMod/gmod-bmx && python3 tools/workshop_sync.py'
     printf ' %q' "${args[@]}"

@@ -62,7 +62,7 @@ Run it on gm_flatgrass (`changelevel gm_flatgrass`): the stage is the open plane
 (4000, 4000) by default (`sweep_ground x y z` for another map), clear of the spawn
 slab's 512-unit drop. A hand's miss is measured from the fist's centre, so OPEN hands
 (the unicycle's, a skater's between grabs) read the wrist-to-knuckles length, not a
-miss. First used 2026-10-11 on the marionette client: it found the tandem's and the
+miss. First used 2026-10-11 on the GPU test client: it found the tandem's and the
 penny-farthing's riders short of their bars and pedals, the skater hunched over, and
 the hands and feet jumping when a model finished building (1.3.2).
 

@@ -47,7 +47,7 @@ scoring, grinds, combos, and (soon) skateboards**.
 `addon.json` holds the description that `tools/package-workshop.sh` puts in the
 kit, so these edits go in git, and the kit checks they're under Steam's
 limits. The video and screenshots can be scripted on the player test server
-(VM 119149, gm_skatepark).
+(gm_skatepark).
 
 ## Tests
 

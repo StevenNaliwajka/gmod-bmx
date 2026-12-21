@@ -89,11 +89,19 @@ local function drivetrain(ent, cfg, dt, inp, st, rear)
     -- drain below it on the next, so the sprint flickered on alternate ticks
     -- instead of stopping: a bonus that never ran out, at half strength. Once
     -- empty, it stays off until staminaRecover has come back.
+    --
+    -- bmx_stamina 0 (sv_rules.lua): no tank at all. It is held full and never
+    -- winded, so the sprint lasts as long as SHIFT does and the HUD bar stays hidden.
+    if BMX.StaminaOn and not BMX.StaminaOn() then
+        st.stamina, st.winded = D.staminaMax, false
+    end
     if st.stamina <= 1 then st.winded = true end
     if st.winded and st.stamina >= D.staminaRecover then st.winded = false end
 
     local sprinting = inp.sprint and inp.throttle > 0.1 and not st.winded
-    if sprinting then
+    if sprinting and BMX.StaminaOn and not BMX.StaminaOn() then
+        -- unlimited: nothing spent
+    elseif sprinting then
         st.stamina = max(0, st.stamina - D.staminaDrain * dt)
     else
         st.stamina = min(D.staminaMax, st.stamina + D.staminaRegen * dt)

@@ -158,6 +158,27 @@ T.test("sprint is faster and costs stamina; stamina comes back", function()
     T.ok(bike.st.sprinting, "then the sprint comes back")
 end)
 
+T.test("bmx_stamina 0: the sprint never runs out and the tank stays full", function()
+    local sv, bike = ridden()
+    local C = sv.env.BMX.Config
+    T.eq(sv.env.GetConVar("bmx_stamina"):GetInt(), 1, "stamina on by default")
+    sv.env.GetConVar("bmx_stamina"):SetString("0")
+    F.input(bike, { throttle = 1, sprint = true })
+    local stopped = false
+    sv:run(8, function()
+        if not bike.st.sprinting then stopped = true end
+        return false
+    end)
+    T.ok(not stopped, "sprinting the whole 8 s (it runs out in about 3 s with stamina on)")
+    T.eq(bike.st.stamina, C.Drive.staminaMax, "the tank stays full")
+    T.ok(not bike.st.winded, "never winded")
+
+    -- Back on: a winded rider from before is not possible, and draining starts again.
+    sv.env.GetConVar("bmx_stamina"):SetString("1")
+    sv:run(1)
+    T.ok(bike.st.stamina < C.Drive.staminaMax - 20, "on again, the sprint spends stamina")
+end)
+
 T.test("tuck is less drag: coasting from speed, a tucked rider keeps more", function()
     local function coast(tuck)
         local sv, bike = ridden()

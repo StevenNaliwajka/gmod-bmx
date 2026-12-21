@@ -1503,6 +1503,16 @@ function M.Realm(world, which)
         local a = (self._manip or {})[b]
         return a and Angle(a.p, a.y, a.r) or Angle()
     end
+    -- Scale: recorded only (the stand-in skeleton is not scaled), 1 until set, as the engine's.
+    function Ply:ManipulateBoneScale(b, v)
+        self._scale = self._scale or {}
+        self._scale[b] = Vector(v.x, v.y, v.z)
+        self._pose = nil
+    end
+    function Ply:GetManipulateBoneScale(b)
+        local v = (self._scale or {})[b]
+        return v and Vector(v.x, v.y, v.z) or Vector(1, 1, 1)
+    end
     -- The root sits in the seat, facing where the seat faces: a seat model
     -- seats its occupant looking down its own +Y.
     local function rootPose(ply)

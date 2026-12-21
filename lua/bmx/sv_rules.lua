@@ -14,6 +14,8 @@
                              Off by default until it has been ridden live.
       bmx_air_assist 0|1     the air turn, landing aim and spine transfer off a
                              vert ramp (G06).
+      bmx_stamina 0|1        the sprint spends stamina; 0 = SHIFT sprints for as
+                             long as it is held.
 
     THE LIMIT IS A PlayerSpawnSENT HOOK, not a check in bmx_spawn, because that
     hook is the one door every spawn goes through: the spawn menu, bmx_spawn
@@ -63,6 +65,14 @@ function BMX.AirAssistOn() return airAssist:GetBool() end
 local noseManual = CreateConVar("bmx_nose_manual", "1", FLAGS,
     "BMX: 1 = lean forward (LMB + Ctrl) and let go of the brake to hold a nose manual; 0 = no nose manual.")
 function BMX.NoseManualOn() return noseManual:GetBool() end
+
+-- STAMINA (a Workshop player, 2026-12-06: "any way to disable the stamina?"). On, the
+-- sprint is a resource that runs out (sv_physics.lua, drivetrain); off, SHIFT sprints
+-- for as long as it is held and the tank stays full, so the HUD's bar never shows.
+-- Only the sprint ever spent stamina, so nothing else changes.
+local stamina = CreateConVar("bmx_stamina", "1", FLAGS,
+    "BMX: 1 = sprinting (SHIFT) spends stamina and runs out; 0 = unlimited sprint.")
+function BMX.StaminaOn() return stamina:GetBool() end
 
 -- VEHICLES SWITCHED ON AND OFF, per spawn menu heading (G22): bmx_allow_bikes,
 -- _boards, _scooters, _motor, one per BMX.SpawnCategories entry, described in

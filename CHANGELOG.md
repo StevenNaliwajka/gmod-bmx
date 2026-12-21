@@ -5,6 +5,16 @@ The top entry is always the version in `lua/autorun/bmx_init.lua`
 Workshop has it yet, because `main` and the test server move ahead of Steam:
 a Workshop update goes out only when the owner says so.
 
+## 1.4.11 -- not on the Workshop yet
+
+**Stamina off, and your body in first person**
+
+- Stamina can be switched off: Options > BMX > Server > How the bike rides > Stamina (`bmx_stamina 0`), and SHIFT sprints for as long as you hold it (credit: camel_please)
+- First-person body view: Options > BMX > Camera > First-person body (`bmx_cam_body 1`) with first person on. You see your own arms, legs and tricks from the rider's eyes, and your head is still there for everyone else (credit: yermachello)
+- Full-body first-person addons (such as FPV System) no longer leave the rider headless or the camera in the wrong place while riding: with one on, BMX's first person switches to the body view by itself
+
+1.4.10 is also not on the Workshop yet, so the next update carries both.
+
 ## 1.4.10 -- not on the Workshop yet
 
 **Skateboard: the 1.4.9 tricks, fixed in the real game**

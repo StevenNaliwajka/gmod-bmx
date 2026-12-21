@@ -211,6 +211,9 @@ local function server(row) row.scope = "server" return S.Add(row) end
 client{ name = "bmx_cam_first", kind = "bool", default = false, category = "camera",
     label = "First-person view",
     help = "Ride looking out from the handlebars instead of from behind the bike." }
+client{ name = "bmx_cam_body", kind = "bool", default = false, category = "camera",
+    label = "First-person body",
+    help = "In first person, look out from your rider's eyes and see your own body ride: the leaning, pedalling and tricks. On by itself while a full-body first-person addon is on." }
 client{ name = "bmx_cam_dist", kind = "float", default = 115, min = 40, max = 300, decimals = 0,
     category = "camera", label = "Camera distance",
     help = "How far behind the bike the camera sits when you are standing still. It pulls back a little as you speed up." }
@@ -388,6 +391,10 @@ server{ name = "bmx_ebike_battery", kind = "int", default = 500, min = 0, max = 
 server{ name = "bmx_air_assist", kind = "bool", default = true, category = "feel",
     label = "Air assist on vert ramps",
     help = "Off a vertical ramp A/D turn the bike round to ride back down (an Air 180), the landing aims back into the ramp, and a W press at the top carries a spine transfer. Off leaves the air entirely to the rider." }
+
+server{ name = "bmx_stamina", kind = "bool", default = true, category = "feel",
+    label = "Stamina",
+    help = "Sprinting (SHIFT) spends stamina, and once it runs out there is no sprint until it has come back. Off: sprint for as long as you like." }
 
 server{ name = "bmx_nose_manual", kind = "bool", default = true, category = "feel",
     label = "Nose manual",

@@ -140,6 +140,15 @@ you were already holding when the wheels left the ground does nothing until
 you let go of it -- press it again to roll -- so steering up a ramp does not
 throw you into a barrel roll off the lip.
 
+**First person with your body.** `bmx_cam_first 1` rides from the bars; add
+`bmx_cam_body 1` (Options > BMX > Rider, "First-person body") and it rides from
+your rider's eyes instead, your own body drawn as everyone else sees it, so the
+lean, the pedalling and the tricks are in view. Your head is hidden only in that
+view: in third person, in a mirror and to other players it is always there. With
+a full-body first-person addon on (such as "[FPV System] True Full Body View"),
+BMX's first person is this view by itself, and that addon's hidden head is put
+back whenever BMX's third-person camera draws you.
+
 **Gamepad.** A controller's left stick is read as an analog axis, so a half
 stick is half throttle, half lean or half a flip, and buttons bound to the keys
 above do what the keys do. `bmx_stick_deadzone` (client, default `0.1`) is how

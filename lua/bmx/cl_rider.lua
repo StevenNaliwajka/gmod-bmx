@@ -2247,11 +2247,15 @@ end
 hook.Add("PrePlayerDraw", "BMX.RiderMotion", function(ply)
     ply.bmxPreRan = true
     BMX.PoseRider(ply)
+    -- The local rider's head: hidden for the body view's own draw, whole for any other
+    -- (cl_view.lua, "THE BODY IN FIRST PERSON"); put back after the draw, below.
+    if BMX.BodyViewPreDraw then BMX.BodyViewPreDraw(ply) end
 end)
 -- A RIDER DRAWN WITHOUT OUR PrePlayerDraw HAVING RUN: another addon's hook returned first
 -- and the event ended there. Noticed here, after the draw, and remembered for a while: the
 -- vehicle's Draw then poses them (BMX.PoseRidersOf).
 hook.Add("PostPlayerDraw", "BMX.RiderHookCheck", function(ply)
+    if BMX.BodyViewPostDraw then BMX.BodyViewPostDraw(ply) end
     if not ply.bmxPreRan and BMX.LocalBike(ply) then ply.bmxPreSkippedAt = CurTime() end
     ply.bmxPreRan = false
 end)

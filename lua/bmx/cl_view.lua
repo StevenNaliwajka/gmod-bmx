@@ -35,6 +35,8 @@ local cv_smooth = CreateClientConVar("bmx_cam_smooth", "1", true, false,
 
 local cv_air = CreateClientConVar("bmx_cam_air", "0.6", true, false,
     "Trick camera: how far the chase camera pulls back and widens in the air. 0 disables.")
+local cv_body = CreateClientConVar("bmx_cam_body", "0", true, false,
+    "1: first person (bmx_cam_first 1) is from the rider's eyes, with your own body drawn. 0: from the bars.")
 
 --------------------------------------------------------------------------
 -- THE TRICK CAMERA (G21). In the air the chase camera pulls back and widens
@@ -310,8 +312,204 @@ hook.Add("PostRender", "BMX.CameraOwn", function()
     end
 end)
 
+--------------------------------------------------------------------------
+-- THE BODY IN FIRST PERSON (bmx_cam_body; GitHub issue #1, 2026-11-07: "would be good to
+-- see [the animations] in first person! If I use a true first person view mod it just
+-- removes the head or camera just isn't located where it should be").
+--
+-- WHERE THE EYES ARE is read off the rider AS BMX POSED THEM. A bone moved stays moved,
+-- so at CalcView the skeleton wears the pose BMX.PoseRider gave it last frame, on the
+-- player where they are now: it is set up then and the "eyes" attachment read (the head
+-- bone and a fixed step forward and up, on a model without one), and kept IN THE BIKE'S
+-- FRAME. The camera is the bike's transform this frame times that offset: a lean, a flip
+-- or a tailwhip carries the eyes round with the bike exactly, and only the offset itself
+-- (pedalling, a tuck, a trick's body move) is a frame old, which is slow next to the bike.
+-- Read at CalcView rather than in PrePlayerDraw because another addon's PrePlayerDraw can
+-- keep ours from running (cl_rider.lua, BMX.RiderHookCheck); CalcView is ours alone while
+-- riding (bmx_cam_own). The engine's own eye (where a
+-- full-body addon puts its camera) is the pod's, which knows nothing of the pose: that is
+-- the "camera just isn't located where it should be".
+--
+-- NO SHAKE. The IK settles a little differently every frame and a camera bolted to a head
+-- shows every unit of it. The offset follows its samples through a critically damped
+-- spring, solved exactly (so a 20 fps frame cannot overshoot it, where a stepped spring
+-- would), with a capped lag so it cannot lose the head. The view's ANGLES are exactly the
+-- bars view's (the eased level frame and a share of the lean, bmx_cam_roll): through a
+-- flip the eyes go round with the bike and the horizon stays where the bars view keeps it.
+--
+-- THE HEAD is scaled to nothing for the one draw that IS this view (the main view, drawn
+-- from the camera this hook returned), and put back straight after it (PostPlayerDraw). A
+-- mirror, a water reflection, a filmer's screen or another player's client draws it whole:
+-- a client-side bone scale is never networked, and it is never left on between draws.
+-- (It rides on cl_rider.lua's PrePlayerDraw: an addon whose PrePlayerDraw returns first
+-- keeps it from running, and the head then shows in this view. A PostPlayerDraw kept from
+-- running is caught at the next PrePlayerDraw, which puts the scale back first.)
+--------------------------------------------------------------------------
+local HEAD_BONE = "ValveBiped.Bip01_Head1"
+local HEAD_TO_EYES = Vector(3.5, 0, 4)       -- bike frame: head bone -> eyes, no "eyes" attachment
+local HEAD_GONE = 0.01                        -- the head's scale while hidden
+local BODY_OMEGA = 14                         -- rad/s: the eyes' spring, ~70 ms
+local BODY_MAXLAG = 6                         -- units the smoothed eyes may trail the pose
+
+-- OTHER FULL-BODY FIRST-PERSON ADDONS. The one in the issue, Workshop 3631134032 "[FPV
+-- System] - True Full Body View", is client-side, has its own CalcView (stepped aside while
+-- riding by bmx_cam_own, above, like any other camera: on a leaning bike an eye-follow camera
+-- shakes) and hides the head; its console variables are fpv_enabled and fpv_* (its Workshop
+-- page; the source itself is not published outside Steam, so its hook names are not known
+-- here and nothing hangs on them). What BMX does about such an addon is GENERIC, not
+-- per-addon: (1) its camera steps aside while riding (bmx_cam_own), (2) a head another addon
+-- left scaled away is put back for every draw of a BMX camera that is not this one (the
+-- chase camera, cinematic, skates, a mirror; and back to theirs afterwards), so the rider
+-- is never headless in third person, and (3) when one is ON, BMX's first person is this
+-- body view even with bmx_cam_body 0: a player who installed one wants to see their body,
+-- and the bars view would put the camera inside it. Detection is by convar only, and only
+-- for addons whose names are known for certain; add a row for another.
+BMX.BodyViewAddons = BMX.BodyViewAddons or {
+    { name = "FPV System (True Full Body View)", on = function()
+        local cv = GetConVar("fpv_enabled")
+        return cv ~= nil and cv:GetBool()
+    end },
+}
+-- The name of a full-body first-person addon that is on, or nil.
+function BMX.BodyViewAddon()
+    for _, a in ipairs(BMX.BodyViewAddons) do
+        local ok, on = pcall(a.on)
+        if ok and on then return a.name end
+    end
+end
+-- First person is from the eyes, the body drawn: bmx_cam_body, or an addon above is on.
+function BMX.BodyViewOn()
+    return cv_body:GetBool() or BMX.BodyViewAddon() ~= nil
+end
+
+-- THE LEAN'S SHARE OF THE VIEW, THROUGH A FLIP. The view rolls with a share of the
+-- bike's lean (bmx_cam_roll), and the lean is read about the bike's forward axis: past
+-- vertical in a backflip that reading jumps from 0 to 180 degrees, and a view taking a
+-- third of it lurched 60 degrees at the top of every flip. The share fades out as the bike
+-- goes past any real lean (its up within 53 degrees of the world's: whole; past 78: none),
+-- so a carve rolls the view as it always did and a flip or a flair rolls it not at all.
+function BMX.BodyRollShare(up)
+    local t = math.Clamp((up.z - 0.2) / 0.4, 0, 1)
+    return t * t * (3 - 2 * t)
+end
+local sBodyRoll = nil
+
+local function frameNow() return FrameNumber and FrameNumber() end
+-- What the BMX camera answered this frame: nil, "body", or "other" (any other BMX view).
+local viewFrame, viewMode, viewOrigin = nil, nil, nil
+local eyeBike, eyeTarget, eyeLoc, eyeVel = nil, nil, nil, nil
+local held = nil            -- { ply, bone, scale }: a head scale changed for one draw
+
+local function headHidden(s) return s ~= nil and math.min(s.x, s.y, s.z) < 0.1 end
+
+-- Where the rider's eyes are, in the bike's frame, as the skeleton is posed now. A head
+-- that is scaled away (ours or another addon's) is lifted for the read: an attachment on
+-- the head bone is scaled with it, and the eyes would sink into the neck.
+local function sampleEyes(ply, bike)
+    local hb = ply:LookupBone(HEAD_BONE)
+    local was = hb and ply.GetManipulateBoneScale and ply:GetManipulateBoneScale(hb)
+    local lift = headHidden(was)
+    if lift then ply:ManipulateBoneScale(hb, Vector(1, 1, 1)) end
+    ply:InvalidateBoneCache()
+    ply:SetupBones()
+    local pos
+    local att = ply.LookupAttachment and ply:LookupAttachment("eyes")
+    if att and att > 0 then
+        local a = ply:GetAttachment(att)
+        pos = a and a.Pos and bike:WorldToLocal(a.Pos)
+    end
+    if not pos and hb then
+        local m = ply:GetBoneMatrix(hb)
+        if m then pos = bike:WorldToLocal(m:GetTranslation()) + HEAD_TO_EYES end
+    end
+    if lift then
+        ply:ManipulateBoneScale(hb, was)
+        ply:InvalidateBoneCache()
+    end
+    return pos
+end
+BMX.BodyEyesSample = sampleEyes
+
+-- The exact critically damped step of one axis: offset e from the target, velocity v.
+local function crit(e, v, w, dt)
+    local k = math.exp(-w * dt)
+    local c = v + w * e
+    return (e + c * dt) * k, (v - w * c * dt) * k
+end
+
+-- The camera's origin: the sampled eyes, smoothed in the bike's frame, put on the bike.
+local function bodyEyes(ply, bike, dt)
+    if eyeBike ~= bike then eyeBike, eyeTarget, eyeLoc, eyeVel = bike, nil, nil, nil end
+    eyeTarget = sampleEyes(ply, bike) or eyeTarget
+    if not eyeTarget then return bike:LocalToWorld(Vector(6, 0, 40)) end    -- no skeleton: the bars
+    if not eyeLoc then
+        eyeLoc, eyeVel = Vector(eyeTarget.x, eyeTarget.y, eyeTarget.z), Vector(0, 0, 0)
+    else
+        local x, vx = crit(eyeLoc.x - eyeTarget.x, eyeVel.x, BODY_OMEGA, dt)
+        local y, vy = crit(eyeLoc.y - eyeTarget.y, eyeVel.y, BODY_OMEGA, dt)
+        local z, vz = crit(eyeLoc.z - eyeTarget.z, eyeVel.z, BODY_OMEGA, dt)
+        local off = Vector(x, y, z)
+        local len = off:Length()
+        if len > BODY_MAXLAG then off = off * (BODY_MAXLAG / len); vx, vy, vz = 0, 0, 0 end
+        eyeLoc = eyeTarget + off
+        eyeVel = Vector(vx, vy, vz)
+    end
+    return bike:LocalToWorld(eyeLoc)
+end
+
+local function putBack()
+    if not held then return end
+    local h = held
+    held = nil
+    if IsValid(h[1]) then
+        h[1]:ManipulateBoneScale(h[2], h[3])
+        h[1]:InvalidateBoneCache()
+    end
+end
+
+-- Before the local player is drawn (cl_rider.lua's PrePlayerDraw, after the pose).
+-- Only while a BMX camera answered this frame: otherwise the view is someone else's
+-- (a passenger's free look, another addon's camera with bmx_cam_own 0) and so is the head.
+function BMX.BodyViewPreDraw(ply)
+    putBack()           -- a PostPlayerDraw another addon's hook kept from running
+    if not (IsValid(ply) and ply == LocalPlayer()) or not viewMode or viewFrame ~= frameNow() then return end
+    if not ply.ManipulateBoneScale then return end
+    local hb = ply:LookupBone(HEAD_BONE)
+    if not hb then return end
+    local was = ply:GetManipulateBoneScale(hb)
+    local main = viewMode == "body" and viewOrigin and EyePos():DistToSqr(viewOrigin) < 1
+    if main then
+        held = { ply, hb, was }
+        ply:ManipulateBoneScale(hb, Vector(HEAD_GONE, HEAD_GONE, HEAD_GONE))
+        ply:InvalidateBoneCache()
+    elseif headHidden(was) then
+        -- Seen from outside (third person, a mirror) with the head scaled away by
+        -- another addon's first-person view: whole for this draw, theirs again after.
+        held = { ply, hb, was }
+        ply:ManipulateBoneScale(hb, Vector(1, 1, 1))
+        ply:InvalidateBoneCache()
+    end
+end
+
+function BMX.BodyViewPostDraw(ply)
+    if held and held[1] == ply then putBack() end
+end
+
+local chaseView
 hook.Add("CalcView", "BMX.ChaseCam", function(ply, origin, angles, fov)
     camRanAt = FrameNumber and FrameNumber() or nil
+    viewMode = nil
+    local view = chaseView(ply, origin, angles, fov)
+    viewFrame = frameNow()
+    if view then
+        viewMode = viewMode or "other"
+        viewOrigin = view.origin
+    end
+    if viewMode ~= "body" then eyeBike, sBodyRoll = nil, nil end      -- back in: from the pose, not eased in
+    return view
+end)
+
+chaseView = function(ply, origin, angles, fov)
     -- A replay (cl_replay.lua) or a filmer camera (cl_filmer.lua) owns the view.
     if BMX.ReplayActive and BMX.ReplayActive() then return end
     if BMX.FilmerViewing and BMX.FilmerViewing() then return end
@@ -355,6 +553,7 @@ hook.Add("CalcView", "BMX.ChaseCam", function(ply, origin, angles, fov)
         sDist = cv_dist:GetFloat() * (1 + frac * 0.35)
         sFov  = fov + frac * 16
         sRoll = math.deg(roll) * cv_roll:GetFloat()
+        sBodyRoll = nil
         sYaw, sYawV, sTilt = nil, 0, 0
         airState.t, airState.phase = 0, 0
     end
@@ -371,6 +570,18 @@ hook.Add("CalcView", "BMX.ChaseCam", function(ply, origin, angles, fov)
     -- First person, from roughly where the bars are.
     ----------------------------------------------------------------------
     if cv_fp:GetBool() then
+        -- From the rider's eyes, the body drawn (bmx_cam_body, above).
+        if BMX.BodyViewOn() then
+            viewMode = "body"
+            local target = math.deg(roll) * cv_roll:GetFloat() * BMX.BodyRollShare(bike:GetUp())
+            sBodyRoll = sBodyRoll and approach(sBodyRoll, target, 9) or target
+            return {
+                origin = bodyEyes(ply, bike, FrameTime()),
+                angles = Angle(angles.p, angles.y, sBodyRoll),
+                fov    = fov + frac * 12,
+                drawviewer = true,
+            }
+        end
         local view = {
             origin = bike:LocalToWorld(Vector(6, 0, 40)),
             angles = Angle(angles.p, angles.y, sRoll),
@@ -414,7 +625,7 @@ hook.Add("CalcView", "BMX.ChaseCam", function(ply, origin, angles, fov)
         fov    = sFov + airFov,
         drawviewer = true,
     }
-end)
+end
 
 --------------------------------------------------------------------------
 -- Let the rider look freely. Without this the pod clamps the view to a cone

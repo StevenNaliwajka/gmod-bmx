@@ -1263,3 +1263,192 @@ T.test("camera: another addon's camera that takes a ride's frames is stepped asi
     for _, id in ipairs(E.BMX.CameraSteppedAside) do if id == "AAA.ThirdPerson" then n = n + 1 end end
     T.eq(n, 1, "a camera stepped aside twice is listed once")
 end)
+
+--------------------------------------------------------------------------
+-- THE BODY IN FIRST PERSON (bmx_cam_body; GitHub issue #1): first person from the rider's
+-- eyes as BMX posed them, the body drawn and the head hidden for that one draw only. Off,
+-- the bars view and the chase camera are what they were. Another full-body addon's hidden
+-- head is whole again for every other draw of a BMX camera, and theirs after it.
+--------------------------------------------------------------------------
+local HEAD = "ValveBiped.Bip01_Head1"
+
+-- A rider in the seat, the pod where the bike puts it (the shim does not move children).
+local function body(s)
+    local E = s.cl.env
+    local C = s.cb:Cfg().Chassis
+    local pod = s.cb:GetPod()
+    pod:SetPos(s.cb:LocalToWorld(C.seatOffset))
+    pod:SetAngles(s.cb:LocalToWorldAngles(C.seatAngles))
+    local frame = 0
+    E.FrameNumber = function() return frame end
+    local st = { scaleIn = nil }
+    -- One frame as the engine runs it: the view, then the world drawn from it (the bike,
+    -- then the rider), `mirror` a second draw of the rider from somewhere else.
+    function st.step(look, mirror)
+        frame = frame + 1
+        s.world.time = s.world.time + s.world.dt
+        local v = E.hook.Run("CalcView", s.me, E.Vector(), look or E.Angle(5, 0, 0), 90)
+        local hb = s.me:LookupBone(HEAD)
+        s.cl.eyePos = v and v.origin or s.me:GetPos()
+        s.cb:Draw()
+        E.hook.Run("PrePlayerDraw", s.me)
+        st.scaleIn = s.me:GetManipulateBoneScale(hb)
+        E.hook.Run("PostPlayerDraw", s.me)
+        if mirror then
+            s.cl.eyePos = mirror
+            E.hook.Run("PrePlayerDraw", s.me)
+            st.mirrorIn = s.me:GetManipulateBoneScale(hb)
+            E.hook.Run("PostPlayerDraw", s.me)
+        end
+        st.scaleAfter = s.me:GetManipulateBoneScale(hb)
+        return v
+    end
+    function st.head()
+        local m = s.me:GetBoneMatrix(s.me:LookupBone(HEAD))
+        return m:GetTranslation()
+    end
+    function st.tilt(ang)
+        s.cb:SetAngles(ang)
+        pod:SetPos(s.cb:LocalToWorld(C.seatOffset))
+        pod:SetAngles(s.cb:LocalToWorldAngles(C.seatAngles))
+    end
+    return st
+end
+
+T.test("first-person body: off, the bars view and the chase camera are exactly as before", function()
+    local s = scene()
+    local E = s.cl.env
+    local st = body(s)
+    T.eq(E.GetConVar("bmx_cam_body"):GetBool(), false, "off by default")
+    E.GetConVar("bmx_cam_first"):SetBool(true)
+    local v = st.step()
+    T.ok((v.origin - s.cb:LocalToWorld(E.Vector(6, 0, 40))):Length() < 1e-6, "first person from the bars")
+    T.eq(v.drawviewer, false, "the rider not drawn in the bars view")
+    T.eq(s.me._scale, nil, "no head scale touched in the bars view")
+    E.GetConVar("bmx_cam_first"):SetBool(false)
+    v = st.step()
+    T.ok(v.drawviewer, "the chase camera draws the rider")
+    T.between((v.origin - s.cb:LocalToWorld(E.Vector(0, 0, 26))):Length(), 80, 160, "at the chase distance")
+    T.eq(s.me._scale, nil, "no head scale touched in the chase camera")
+    T.eq(#s.cl.errors, 0, "no errors: " .. table.concat(s.cl.errors, " | "))
+end)
+
+T.test("first-person body: the view is at the posed head's eyes, follows a lean and a flip, the head hidden only in that draw", function()
+    local s = scene()
+    local E = s.cl.env
+    local st = body(s)
+    E.GetConVar("bmx_cam_first"):SetBool(true)
+    E.GetConVar("bmx_cam_body"):SetBool(true)
+    local v
+    for _ = 1, 40 do v = st.step(nil, s.cb:GetPos() + E.Vector(0, -300, 40)) end
+    T.ok(v.drawviewer, "the body is drawn")
+    local d = (v.origin - st.head()):Length()
+    T.between(d, 2, 8, "the camera at the eyes, a step from the head bone: " .. d)
+    local up = (v.origin - st.head()):Dot(s.cb:GetUp())
+    T.ok(up > 1, "above the head bone, not sunk in the neck: " .. up)
+    T.ok(st.scaleIn.x < 0.1, "the head hidden in the body view's own draw")
+    T.near(st.mirrorIn.x, 1, 1e-9, "whole in a mirror's draw")
+    T.near(st.scaleAfter.x, 1, 1e-9, "and whole again after the draw")
+    -- not shaking: settled, the origin stays put on a still bike
+    local a = st.step().origin
+    local b = st.step().origin
+    T.ok((a - b):Length() < 0.05, "still on a still bike: " .. (a - b):Length())
+    -- A pose that twitches a unit and a half either way every frame (an IK that settles
+    -- differently each frame), at 30 fps: the view barely moves.
+    local pod, dt0 = s.cb:GetPod(), s.world.dt
+    s.world.dt = 1 / 30
+    local base, worst, last = pod:GetPos(), 0, nil
+    for i = 1, 30 do
+        pod:SetPos(base + s.cb:GetRight() * (i % 2 == 0 and 1.5 or -1.5))
+        local o = st.step().origin
+        if last and i > 4 then worst = math.max(worst, (o - last):Length()) end
+        last = o
+    end
+    pod:SetPos(base)
+    s.world.dt = dt0
+    T.ok(worst < 0.5, "a 3-unit twitch every frame moves the view under half a unit: " .. worst)
+
+    -- A lean, and then upside down (a flip): the eyes go round with the bike.
+    for _, ang in ipairs({ E.Angle(0, 0, 35), E.Angle(180, 0, 0) }) do
+        st.tilt(ang)
+        local first = st.step()
+        T.ok((first.origin - v.origin):Length() > 2, "moved with the bike on the frame it moved")
+        for _ = 1, 40 do v = st.step() end
+        d = (v.origin - st.head()):Length()
+        T.between(d, 2, 8, "at the posed eyes again, the bike at " .. tostring(ang) .. ": " .. d)
+        if ang.r ~= 0 then
+            T.near(v.angles.r, 35 * 0.34, 0.5, "a lean rolls the view by bmx_cam_roll's share")
+        else
+            T.near(v.angles.r, 0, 0.5, "upside down the view is not rolled (the lean reads 180 there)")
+        end
+    end
+    T.ok(v.origin.z < s.cb:GetPos().z, "upside down, the rider's eyes are below the bike")
+
+    -- Third person: the head whole in the draw. Off the bike: never touched.
+    st.tilt(E.Angle(0, 0, 0))
+    E.GetConVar("bmx_cam_first"):SetBool(false)
+    st.step()
+    T.near(st.scaleIn.x, 1, 1e-9, "the chase camera draws the head")
+    E.GetConVar("bmx_cam_first"):SetBool(true)
+    st.step()
+    T.ok(st.scaleIn.x < 0.1, "first person again: hidden")
+    s.me._vehicle = nil
+    st.step()
+    T.near(st.scaleIn.x, 1, 1e-9, "on foot the head is left alone")
+    T.near(st.scaleAfter.x, 1, 1e-9, "and nothing is left on it")
+    T.eq(#s.cl.errors, 0, "no errors: " .. table.concat(s.cl.errors, " | "))
+end)
+
+T.test("first-person body: only the local rider's head, never another player's", function()
+    local s = scene()
+    local E = s.cl.env
+    local st = body(s)
+    E.GetConVar("bmx_cam_first"):SetBool(true)
+    E.GetConVar("bmx_cam_body"):SetBool(true)
+    st.step()
+    local other = s.cl:player("Other")
+    other._vehicle = s.cb:GetPod()
+    s.cl.eyePos = nil
+    E.hook.Run("PrePlayerDraw", other)
+    T.near(other:GetManipulateBoneScale(other:LookupBone(HEAD)).x, 1, 1e-9, "another rider keeps their head")
+    E.hook.Run("PostPlayerDraw", other)
+end)
+
+T.test("first-person body: another addon's hidden head is whole in third person and theirs again after", function()
+    local s = scene()
+    local E = s.cl.env
+    local st = body(s)
+    local hb = s.me:LookupBone(HEAD)
+    -- A full-body first-person addon: its camera, its convar, and the head it scaled away.
+    E.CreateClientConVar("fpv_enabled", "1", true, false)
+    E.hook.Add("CalcView", "AAA.FPVSystem", function(ply, pos) return { origin = pos, drawviewer = true } end)
+    E.chat = { AddText = function() end }
+    E.Color = E.Color or function(r, g, b) return { r = r, g = g, b = b } end
+    E.color_white = E.color_white or { r = 255, g = 255, b = 255 }
+    s.me:ManipulateBoneScale(hb, E.Vector(0, 0, 0))
+    T.eq(E.BMX.BodyViewAddon(), "FPV System (True Full Body View)", "the addon is seen by its convar")
+
+    -- Its camera takes the first frames (asked first) and the head is its business then.
+    st.step()
+    T.near(st.scaleIn.x, 0, 1e-9, "while its camera answers, its head scale is left alone")
+    for _ = 1, 3 do st.step() E.hook.Run("PostRender") end
+    local v = st.step()
+    T.ok(v.origin ~= nil and (v.origin - E.Vector()):Length() > 1, "then BMX's chase camera answers the ride")
+    T.near(st.scaleIn.x, 1, 1e-9, "the chase camera draws the rider with a head")
+    T.near(st.scaleAfter.x, 0, 1e-9, "and the addon's own scale is back after the draw")
+
+    -- First person with the addon on: the body view, even with bmx_cam_body 0.
+    E.GetConVar("bmx_cam_first"):SetBool(true)
+    for _ = 1, 30 do v = st.step() end
+    T.ok(v.drawviewer, "with the addon on, first person is the body view")
+    local d = (v.origin - st.head()):Length()
+    T.between(d, 2, 8, "at the eyes, not sunk to the head bone by the addon's scale: " .. d)
+    T.ok(st.scaleIn.x < 0.1, "hidden in that draw")
+    T.near(st.scaleAfter.x, 0, 1e-9, "the addon's scale after it")
+
+    -- Its convar off: the bars view, as before.
+    E.GetConVar("fpv_enabled"):SetBool(false)
+    v = st.step()
+    T.eq(v.drawviewer, false, "fpv_enabled 0: first person is the bars view again")
+    T.eq(#s.cl.errors, 0, "no errors: " .. table.concat(s.cl.errors, " | "))
+end)

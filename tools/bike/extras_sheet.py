@@ -20,7 +20,7 @@ TEXT = (236, 240, 244)
 DIM = (160, 178, 196)
 # the rental machine and the /bike window show these, in the spawn menu's order
 RIDES = ["bmx_base", "bmx_cruiser", "bmx_mini", "bmx_road", "bmx_fixie", "bmx_city", "bmx_tandem",
-         "bmx_dh", "bmx_unicycle", "bmx_penny", "bmx_scooter", "bmx_skateboard", "weapon_bmx_skates",
+         "bmx_dh", "bmx_twinlink", "bmx_fourbar", "bmx_highpivot", "bmx_unicycle", "bmx_penny", "bmx_scooter", "bmx_skateboard", "weapon_bmx_skates",
          "bmx_ebike", "bmx_emoto", "bmx_dirtbike", "bmx_moped"]
 
 

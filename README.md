@@ -70,7 +70,7 @@ bmx_spawn cruiser    the 24-inch cruiser (or: mini, road, fixie, city, unicycle,
 bmx_spawn dirtbike   a motor vehicle (or: ebike, emoto, moped); needs the privilege below
 ```
 
-or find **BMX** in the spawn menu's Entities tab. There are ten bikes: the
+or find **BMX** in the spawn menu's Entities tab. There are thirteen bikes: the
 20-inch **BMX**, the 24-inch **BMX Cruiser** (longer, heavier, faster at the
 top end, slower off the line), the 16-inch **Mini BMX** (short, light and
 quick, with a low top speed), a 700c **Road Bike** (eight gears, shifted with

@@ -20,7 +20,7 @@ echo "exporting models into $OUT/models"
 "$LUA" tools/bike/export.lua > "$OUT/models/bmx.txt" 2>/dev/null
 "$LUA" tools/bike/export.lua 1.1025641 12 > "$OUT/models/cruiser.txt" 2>/dev/null   # 43/39 wheelbase, 24-inch
 "$LUA" tools/bike/export.lua 0.8717949 8 > "$OUT/models/mini.txt" 2>/dev/null      # 34/39 wheelbase, 16-inch
-for k in road fixie city dh tandem unicycle penny ebike emoto dirtbike moped skateboard scooter skates; do
+for k in road fixie city dh twinlink fourbar highpivot tandem unicycle penny ebike emoto dirtbike moped skateboard scooter skates; do
     "$LUA" tools/bike/export.lua kind=$k > "$OUT/models/$k.txt" 2>/dev/null
 done
 "$LUA" tools/bike/export_drawn.lua rack > "$OUT/models/rack.txt" 2>/dev/null

@@ -217,7 +217,7 @@ client runs out of memory in singleplayer with a few hundred Workshop addons mou
 `client_frame.lua --sites` lists which line of the addon makes each Vector a frame.
 
 **The GPU gate** (`tools/bench/gate.sh`, the `gpu-bench` CI job) runs these as one
-pass/fail: it borrows the GPU, installs the tree, and runs the camera sweep (17 vehicles x
+pass/fail: it borrows the GPU, installs the tree, and runs the camera sweep (every vehicle, 20 now, x
 4 passes), every kind's first spawn ridden away, every feature's scene, the camera sweep
 again held to 30 fps (`sp.sh lowfps`: what a weak PC draws) and 8 bot riders in view on a
 listen server (`sp.sh riders`); `tools/bench/gate.py` judges them against the budget in its

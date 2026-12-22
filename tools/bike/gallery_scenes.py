@@ -26,6 +26,9 @@ V = {  # key: file, label, paint (each vehicle's registry colorIndex, BMX.Palett
     "city": ("city.txt", "City Bike", "Black"),
     "tandem": ("tandem.txt", "Tandem", "Blue"),
     "dh": ("dh.txt", "Downhill Bike", "Indigo"),
+    "twinlink": ("twinlink.txt", "Twin-Link DH Bike", "Lime"),
+    "fourbar": ("fourbar.txt", "Four-Bar DH Bike", "Magenta"),
+    "highpivot": ("highpivot.txt", "High-Pivot DH Bike", "Orange"),
     "unicycle": ("unicycle.txt", "Unicycle", "Teal"),
     "penny": ("penny.txt", "Penny-Farthing", "Cyan"),
     "ebike": ("ebike.txt", "E-Bike", "Teal"),
@@ -117,10 +120,11 @@ def write(name, spec):
 AZ, EL = -53, 15
 cam = {"az": AZ, "el": EL, "fov": 32, "fit": 0.9}
 
-write("garage", {"size": [1280, 720], "ss": 2, "camera": dict(cam, el=27, fit=0.95, lift=0.25),
-                 "caption": "17 rides, every one built in code", "labels": True, "label_px": 13, "label_drop": 0.04,
-                 "models": row(["dirtbike", "emoto", "city", "tandem", "road"], AZ, 10, depth=190)
-                 + row(["penny", "dh", "cruiser", "ebike", "moped", "fixie"], AZ, 12, depth=95)
+write("garage", {"size": [1280, 720], "ss": 2, "camera": dict(cam, el=40, fit=0.9, lift=0.1),   # 4 rows since the DH bikes: from higher up, so the rows do not overlap
+                 "caption": "20 rides, every one built in code", "labels": True, "label_px": 13, "label_drop": 0.04,
+                 "models": row(["dh", "twinlink", "fourbar", "highpivot"], AZ, 12, depth=285)
+                 + row(["dirtbike", "emoto", "city", "tandem", "road"], AZ, 10, depth=190)
+                 + row(["penny", "cruiser", "ebike", "moped", "fixie"], AZ, 12, depth=95)
                  + row(["unicycle", "mini", "bmx", "scooter", "skateboard", "skates"], AZ, 16, depth=0)})
 write("family", {"size": [1280, 720], "ss": 2, "camera": dict(cam, fit=0.86), "labels": True,
                  "caption": "The BMX family: 24, 20 and 16 inch wheels",
@@ -132,6 +136,10 @@ write("street", {"size": [1280, 720], "ss": 2, "camera": dict(cam, el=30, fit=0.
 write("odd", {"size": [1280, 720], "ss": 2, "camera": dict(cam, fit=0.86), "labels": True,
               "caption": "Long travel, one wheel, and one very big wheel",
               "models": row(["dh", "unicycle", "penny"], AZ, 16)})
+write("downhill", {"size": [1280, 720], "ss": 2, "camera": dict(cam, el=30, fit=0.86, lift=0.7), "labels": True,
+                    "caption": "Four downhill bikes: single pivot, twin-link, four-bar and high pivot",
+                    "models": row(["dh", "twinlink"], AZ, 24, depth=115, above=True, shift=-18)
+                    + row(["fourbar", "highpivot"], AZ, 40, shift=20)})
 write("boards", {"size": [1280, 720], "ss": 2, "camera": dict(cam, el=20, fit=0.86), "labels": True,
                  "caption": "Push, ollie, kick and stride: a board, a scooter and skates",
                  "models": row(["scooter", "skateboard", "skates"], AZ, 8)})
@@ -156,6 +164,9 @@ write("turn-street", {"size": [640, 360], "ss": 2, "camera": dict(cam, el=30, fi
                       + spin_row(["road", "fixie"], AZ, 6, shift=20)})
 write("turn-odd", {"size": [640, 360], "ss": 2, "camera": dict(cam, el=18, fit=0.94), "turntable": TURN,
                    "labels": True, "models": spin_row(["dh", "unicycle", "penny"], AZ, 4)})
+write("turn-downhill", {"size": [640, 360], "ss": 2, "camera": dict(cam, el=30, fit=0.9, lift=0.6), "turntable": TURN,
+                        "labels": True, "models": spin_row(["dh", "twinlink"], AZ, 6, depth=100, above=True, shift=-20)
+                        + spin_row(["fourbar", "highpivot"], AZ, 6, shift=20)})
 write("turn-motor", {"size": [640, 360], "ss": 2, "camera": dict(cam, el=30, fit=0.9, lift=0.6), "turntable": TURN,
                      "labels": True, "models": spin_row(["emoto", "dirtbike"], AZ, 6, depth=100, above=True, shift=-20)
                      + spin_row(["ebike", "moped"], AZ, 6, shift=20)})

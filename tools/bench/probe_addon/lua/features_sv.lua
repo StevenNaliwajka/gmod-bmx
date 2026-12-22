@@ -145,8 +145,18 @@ local scenes = {}
 local function scene(label, setup, settle) scenes[#scenes + 1] = { label = label, setup = setup, settle = settle or 3 } end
 
 scene("idle: addon loaded, nothing spawned", function() o:SetPos(g + Vector(-300, 0, 8)) o:SetEyeAngles(Angle(8, 0, 0)) end)
-for _, id in ipairs({ "stock", "cruiser", "mini", "road", "fixie", "city", "unicycle", "penny", "tandem", "dh",
-        "scooter", "ebike", "emoto", "dirtbike", "moped", "skateboard", "skates" }) do
+local riding = { "stock", "cruiser", "mini", "road", "fixie", "city", "unicycle", "penny", "tandem", "dh",
+    "twinlink", "fourbar", "highpivot",
+    "scooter", "ebike", "emoto", "dirtbike", "moped", "skateboard", "skates" }
+-- and every vehicle registered since (BMX.GettableIDs), so a new one gets its own scene
+do
+    local listed = {}
+    for _, id in ipairs(riding) do listed[id] = true end
+    for _, id in ipairs(BMX and BMX.GettableIDs and BMX.GettableIDs() or {}) do
+        if not listed[id] then riding[#riding + 1] = id end
+    end
+end
+for _, id in ipairs(riding) do
     scene("riding " .. id, function() ride(id) end, 4)
 end
 scene("riding stock, replay buffer off", function() ride("stock") o:SendLua([[RunConsoleCommand("bmx_replay_buffer","0")]]) end, 4)

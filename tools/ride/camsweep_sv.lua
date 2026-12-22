@@ -184,11 +184,22 @@ SW.RUNS = {
     { id = "stock", pose = "nohander" }, { id = "cruiser" }, { id = "mini" }, { id = "road" },
     { id = "fixie" }, { id = "city", throttle = 0.3 }, { id = "unicycle", uni = true },
     { id = "penny", throttle = 0.3 }, { id = "tandem" }, { id = "dh" },
+    { id = "twinlink" }, { id = "fourbar" }, { id = "highpivot" },
     { id = "scooter" }, { id = "ebike", throttle = 0.2 }, { id = "emoto", throttle = 0.12, lean = 0.2 },
     { id = "dirtbike", throttle = 0.15, lean = 0.2, pose = "superman", boost = 260 },
     { id = "moped", throttle = 0.15, lean = 0.2 }, { id = "skateboard", board = true },
     { id = "skates" },
 }
+-- And every vehicle registered since the list above was written (BMX.GettableIDs), with the
+-- defaults: a new one is swept, not left out of the gate (2026-12-22: the three new DH bikes
+-- were missing from all three probes' lists).
+do
+    local listed = {}
+    for _, r in ipairs(SW.RUNS) do listed[r.id] = true end
+    for _, id in ipairs(BMX and BMX.GettableIDs and BMX.GettableIDs() or {}) do
+        if not listed[id] then SW.RUNS[#SW.RUNS + 1] = { id = id } end
+    end
+end
 SW.byId = {}
 for _, r in ipairs(SW.RUNS) do SW.byId[r.id] = r end
 

@@ -13,8 +13,18 @@ local g = util.TraceLine({ start = base, endpos = base - Vector(0, 0, 3000), mas
 o:SetPos(g + Vector(-260, 0, 8)) o:SetEyeAngles(Angle(8, 0, 0))
 o:SendLua([[RunString(file.Read("spawnprobe_cl.txt","DATA"),"spawnprobe")]])
 file.Delete("probe/spawns.txt")
-local ids = SPAWNPROBE_IDS or { "stock", "cruiser", "mini", "road", "fixie", "city", "unicycle", "penny", "tandem", "dh",
+local ids = SPAWNPROBE_IDS
+if not ids then
+    ids = { "stock", "cruiser", "mini", "road", "fixie", "city", "unicycle", "penny", "tandem", "dh",
+    "twinlink", "fourbar", "highpivot",
     "scooter", "ebike", "emoto", "dirtbike", "moped", "skateboard" }
+    -- and every spawnable vehicle registered since (BMX.BikeIDs), so a new one is probed too
+    local listed = {}
+    for _, id in ipairs(ids) do listed[id] = true end
+    for _, id in ipairs(BMX and BMX.BikeIDs and BMX.BikeIDs() or {}) do
+        if not listed[id] then ids[#ids + 1] = id end
+    end
+end
 for i, id in ipairs(ids) do
     timer.Simple(2 + (i - 1) * (6 + (SPAWNPROBE_INTENT or 0)), function()
         if not IsValid(o) then return end

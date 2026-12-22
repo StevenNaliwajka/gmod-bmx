@@ -65,7 +65,8 @@ Then, in game:
 ```
 /bike (in chat)      a window to spawn any bike or park piece (also bmx_menu)
 bmx_spawn            spawn a bike where you are looking
-bmx_spawn cruiser    the 24-inch cruiser (or: mini, road, fixie, city, unicycle, penny, tandem, dh, stock)
+bmx_spawn cruiser    the 24-inch cruiser (or: mini, road, fixie, city, unicycle, penny, tandem, dh,
+                     twinlink, fourbar, highpivot, stock)
 bmx_spawn dirtbike   a motor vehicle (or: ebike, emoto, moped); needs the privilege below
 ```
 
@@ -84,7 +85,11 @@ lean, the mouse twists you round, and `bmx_unicycle_assist` says how much of the
 is done for you; idle and hop score), a **Penny-Farthing** (a 26-unit front wheel with the
 pedals on its hub, the rider up high, and a hard front brake at speed takes you over the
 bars), a **Tandem** (E on the back takes the second seat; both pedalling, and the torques
-add) and a long-travel **Downhill Bike**. A **Bike Rack** (BMX > Bikes in the spawn menu)
+add), a long-travel **Downhill Bike** and three more downhill frames: the **Twin-Link DH
+Bike** (two short counter-rotating links and a low shock: plush, light, quick to turn, the
+best to pedal), the **Four-Bar DH Bike** (29-inch wheels: rolls over everything, the
+steadiest, slow to turn) and the **High-Pivot DH Bike** (an idler on the chain; the rear
+wheel moves back over hits: it soaks the biggest landings, heavy, drags when pedalled). A **Bike Rack** (BMX > Bikes in the spawn menu)
 welds to a car and holds two bikes, and the **Bike Lock** weapon locks a parked bike to the
 ground: only its owner, or an admin, can unlock it. There are also four
 **motor vehicles**, under Motor in the spawn menu (an admin by default: the CAMI

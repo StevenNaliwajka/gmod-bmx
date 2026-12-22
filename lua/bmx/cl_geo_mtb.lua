@@ -1,8 +1,9 @@
 --[[--------------------------------------------------------------------------
     bmx/cl_geo_mtb.lua
 
-    The models of the downhill bike and the e-bike, built in code (docs/MODELS.md).
-    Kinds: dh, ebike.
+    The models of the downhill bikes and the e-bike, built in code (docs/MODELS.md).
+    Kinds: dh, twinlink, fourbar, highpivot (one builder, four frames: see THE
+    DOWNHILL BIKES below), ebike.
 
     dh     a long-travel single-pivot downhill bike: a hydroformed front
            triangle, a triangulated swingarm (group "swingarm", about
@@ -14,6 +15,11 @@
            with a bash guard, a 7-speed DH cassette and a short-cage
            derailleur, 800 mm riser bars on a direct-mount stem, lock-on
            grips, flat pedals with pins, a low saddle.
+    twinlink, fourbar, highpivot   the same bike on the other three downhill
+           frames: two short counter-rotating links with a shock low along the
+           down tube; a four-bar (chainstay pivot ahead of the axle, a rocker on
+           the seat tube, an upright shock) on 29-inch wheels; a high single pivot
+           with an idler sprocket for the chain.
     ebike  a pedal-assist trekking e-bike: an aluminium hardtail whose fat down
            tube holds the battery, a mid-drive motor round the bottom
            bracket, a suspension fork (rigid in the drawing: the frame is
@@ -294,7 +300,9 @@ end
 -- THE CHAIN round a set of pulleys. `circ` = { {x, z, r, side}, ... } in the
 -- order the chain runs; side +1 for a pulley inside the loop (ring, cog, the
 -- lower jockey), -1 for one it wraps the other way (the upper jockey). Returns
--- the dense 2D path; `links` lays the plates and rollers along it at y.
+-- the dense 2D path; `links` lays the plates and rollers along it at y, each
+-- link into B, or into pick(pin, nextPin) when that gives a bucket (a chain
+-- whose front run is on the frame and the rest on the swingarm).
 local function chainPath(circ)
     local m = #circ
     local tang = {}
@@ -329,7 +337,7 @@ local function chainPath(circ)
     return path
 end
 
-local function chainLinks(B, path, y, pitchIn)
+local function chainLinks(B, path, y, pitchIn, pick)
     local cum = { 0 }
     for i = 2, #path do
         cum[i] = cum[i - 1] + sqrt((path[i][1] - path[i - 1][1]) ^ 2 + (path[i][2] - path[i - 1][2]) ^ 2)
@@ -356,8 +364,9 @@ local function chainLinks(B, path, y, pitchIn)
         local off = (i % 2 == 0) and 0.19 or 0.12
         local loop = { { -0.15, -0.07 }, { -0.15, 0.07 }, { -0.07, 0.15 }, { l * 0.5, 0.11 }, { l + 0.07, 0.15 },
                        { l + 0.15, 0.07 }, { l + 0.15, -0.07 }, { l + 0.07, -0.15 }, { l * 0.5, -0.11 }, { -0.07, -0.15 } }
-        for _, s in ipairs({ 1, -1 }) do plate(B, loop, V(a[1], y + off * s, a[2]), eu, ev, 0.05) end
-        sweep(B, { V(a[1], y - 0.12, a[2]), V(a[1], y + 0.12, a[2]) }, 0.1, 5, { capStart = false, capEnd = false })
+        local Bl = pick and pick(a, b) or B
+        for _, s in ipairs({ 1, -1 }) do plate(Bl, loop, V(a[1], y + off * s, a[2]), eu, ev, 0.05) end
+        sweep(Bl, { V(a[1], y - 0.12, a[2]), V(a[1], y + 0.12, a[2]) }, 0.1, 5, { capStart = false, capEnd = false })
     end
     return nl
 end
@@ -644,27 +653,136 @@ local function axleParts(M, group, p, h, r)
     end
 end
 
+-- Where two lines in the x/z plane meet (a through a2, b through b2): a
+-- linkage's instant centre. Parallel links meet nowhere; nil then.
+local function meet(a, a2, b, b2)
+    local ux, uz = a2[1] - a[1], a2[3] - a[3]
+    local wx, wz = b2[1] - b[1], b2[3] - b[3]
+    local d = ux * wz - uz * wx
+    if abs(d) < 1e-9 then return nil end
+    local t = ((b[1] - a[1]) * wz - (b[3] - a[3]) * wx) / d
+    return V(a[1] + ux * t, 0, a[3] + uz * t)
+end
+
+-- THE FOUR-BAR'S POSE for a rear axle height (cl_init.lua draws a twin-link and a
+-- four-bar with it). The frame holds pivots p1 and p2; link 1 runs p1 -> t1, link 2
+-- p2 -> t2; the rear triangle is rigid through t1 and t2 and carries the axle a. Link
+-- 1 is turned until the axle is at z = want, link 2's tip going where the circle
+-- round p2 meets the one round t1's new place (on the side it was built on), by
+-- Newton's method from the built pose, never more than maxTurn. Returns link 1's
+-- turn, link 2's turn, the rear triangle's turn and t1's new place (x, z), all in
+-- the x/z plane; nil if the linkage as built does not close.
+function G.FourBar(p1x, p1z, t1x, t1z, p2x, p2z, t2x, t2z, ax, az, want, maxTurn)
+    local l1 = sqrt((t1x - p1x) ^ 2 + (t1z - p1z) ^ 2)
+    local l2 = sqrt((t2x - p2x) ^ 2 + (t2z - p2z) ^ 2)
+    local dx, dz = t2x - t1x, t2z - t1z
+    local d = sqrt(dx * dx + dz * dz)
+    local phi0 = atan2(t1z - p1z, t1x - p1x)
+    local psi0 = atan2(t2z - p2z, t2x - p2x)
+    local base0 = atan2(dz, dx)
+    local side = (p2x - t1x) * dz - (p2z - t1z) * dx >= 0
+    local rx, rz = ax - t1x, az - t1z
+    -- the pose at link 1's angle phi: the axle's z, the rear's turn, t1's and t2's places
+    local function pose(phi)
+        local ux, uz = p1x + l1 * cos(phi), p1z + l1 * sin(phi)
+        local ex, ez = p2x - ux, p2z - uz
+        local D = sqrt(ex * ex + ez * ez)
+        if D < 1e-9 or D > l2 + d or D < abs(l2 - d) then return nil end
+        local aa = (d * d - l2 * l2 + D * D) / (2 * D)
+        local h = sqrt(max(0, d * d - aa * aa))
+        local mx, mz = ux + aa * ex / D, uz + aa * ez / D
+        local vx, vz = mx - h * ez / D, mz + h * ex / D
+        if ((ex * (vz - uz) - ez * (vx - ux)) >= 0) ~= side then vx, vz = mx + h * ez / D, mz - h * ex / D end
+        local ra = atan2(vz - uz, vx - ux) - base0
+        return uz + rx * sin(ra) + rz * cos(ra), ra, ux, uz, vx, vz
+    end
+    if not pose(phi0) then return nil end
+    local phi = phi0
+    for _ = 1, 12 do
+        local z = pose(phi)
+        local f = z - want
+        if abs(f) < 1e-4 then break end
+        local z2 = pose(phi + 1e-4)
+        if not z2 then break end
+        local dzdphi = (z2 - z) / 1e-4
+        if abs(dzdphi) < 1e-9 then break end
+        local step = max(-0.2, min(0.2, -f / dzdphi))
+        local nphi = max(phi0 - maxTurn, min(phi0 + maxTurn, phi + step))
+        while not pose(nphi) and abs(nphi - phi) > 1e-6 do nphi = (nphi + phi) * 0.5 end
+        if nphi == phi or not pose(nphi) then break end
+        phi = nphi
+    end
+    local _, ra, ux, uz, vx, vz = pose(phi)
+    return phi - phi0, atan2(vz - p2z, vx - p2x) - psi0, ra, ux, uz
+end
+
+-- A LINK: two plates at y = +-yy round its eyes (two make a dog-bone, three a
+-- rocker), a bolt through each eye and its caps outside the plates.
+local function linkPlates(M, group, eyes, r, yy, t, role)
+    local cs = {}
+    for i, e in ipairs(eyes) do cs[i] = { e[1], e[3], r } end
+    local loop = circleHull(cs, 18)
+    local Bp = M:bucket(group, role or "black")
+    for _, s in ipairs({ 1, -1 }) do
+        plate(Bp, loop, V(0, yy * s, 0), V(1, 0, 0), V(0, 0, 1), t, { smooth = true })
+    end
+    for _, e in ipairs(eyes) do
+        sweep(M:bucket(group, "alloy"), { V(e[1], -yy - t * 0.5, e[3]), V(e[1], yy + t * 0.5, e[3]) }, 0.22, 10)
+        for _, s in ipairs({ 1, -1 }) do capScrew(M:bucket(group, "chrome", true), V(e[1], (yy + t * 0.5) * s, e[3]), V(0, s, 0), 0.24, 0.1) end
+    end
+end
+
+-- A pivot's two ears off a frame tube: a plate each side at y = +-yy round the
+-- pivot and two points on the tube, and the pivot's axle through them.
+local function pivotEars(M, P, at, tubeA, tubeB, yy, half)
+    local loop = circleHull({ { at[1], at[3], 0.7 }, { tubeA[1], tubeA[3], 0.55 }, { tubeB[1], tubeB[3], 0.55 } }, 16)
+    for _, s in ipairs({ 1, -1 }) do plate(P, loop, V(0, yy * s, 0), V(1, 0, 0), V(0, 0, 1), 0.3, { smooth = true }) end
+    sweep(M:bucket("frame", "alloy"), { V(at[1], -half, at[3]), V(at[1], half, at[3]) }, 0.3, 12)
+end
+
 --------------------------------------------------------------------------
--- THE DOWNHILL BIKE
+-- THE DOWNHILL BIKES
+--
+-- One builder, four frames (`v.frame`):
+--   single     the Downhill Bike: one pivot above the chainring, a swingarm
+--              with a yoke forward to a long shock over the down tube
+--   twinlink   two short counter-rotating links behind the seat tube carry
+--              the rear triangle; the shock lies low along the down tube,
+--              driven by the lower link (group "linkL"; the upper is "linkU")
+--   fourbar    a chainstay (group "linkC") from the main pivot to a pivot just
+--              ahead of the rear axle, the axle on the seat stays, and a
+--              rocker (group "linkR") on the seat tube driving a shock that
+--              stands in front of the seat tube
+--   highpivot  one pivot high above the bottom bracket, with an idler sprocket
+--              on its axle that the chain runs over
+-- For the linkages, `layout.links` says which group turns about which frame
+-- pivot, and the drawing solves the four-bar for the rear axle's height
+-- (G.FourBar above, cl_init.lua DrawDetailed) within `layout.linkRange`;
+-- `layout.swingPivot` is the instant centre as built (where the links' lines meet).
 --------------------------------------------------------------------------
-G.RegisterKind("dh", function(opt, G)
+local function dhBike(opt, G, v)
     local M = Pm.newModel()
     local wb = opt.wheelbase or 46
     local R = opt.radius or 13.5
     local k = opt.k or wb / 39
     local seat = opt.seat or { -12.4, 0, 21.2 }
     local rear, front = V(-wb / 2, 0, 0), V(wb / 2, 0, 0)
-    local sit = V(seat[1] - 0.5, 0, seat[3] + 2.0)
+    -- THE SADDLE'S TOP, 2 above the seat. `saddleDrop` lowers it on a frame whose seated
+    -- rider would otherwise sit into it (tests/test_body_clip.lua: the hips on their own
+    -- saddle are allowed 3.0 deep; seated at crank 45 the twin-link's went 3.07 and the
+    -- high pivot's 3.25 at the stock 2.0, from where each seat sits over its bottom bracket).
+    local sit = V(seat[1] - 0.5, 0, seat[3] + 2.0 - (v.saddleDrop or 0))
     local bb = V(-4.5 * k, 0, 2.5 * k)
-    local travel = 6.0
+    local travel = v.travel or 6.0
+    local frameKind = v.frame or "single"
 
     local P = M:bucket("frame", "paint")
     local Bk = M:bucket("frame", "black")
     local Cd = M:bucket("frame", "chrome", true)
     local Al = M:bucket("frame", "alloy")
 
-    -- STEERING: 63 degrees, dual-crown offset, axle to crown for the travel
-    local ha = math.rad(63)
+    -- STEERING: 63 degrees (or the variant's), dual-crown offset, axle to crown for the travel
+    local ha = math.rad(v.head or 63)
     local u = V(-cos(ha), 0, sin(ha))
     local fwdP = V(sin(ha), 0, cos(ha))
     local off = 2.2
@@ -693,6 +811,62 @@ G.RegisterKind("dh", function(opt, G)
     local bridge = V(sit[1] + 0.6, 0, bb[3] + 11.9)       -- where the stays meet behind the seat tube
     local dropY = 3.15
     local hubR, hubF = 3.0, 2.3
+    local bossY = 1.85                                    -- the swingarm's pivot bosses, either side
+    -- the junction round the bottom bracket: circles {x, z, r} it is the hull of
+    local junction = { { bb[1], bb[3], 1.25 }, { piv[1], piv[3], 1.25 } }
+    local idler                                           -- highpivot: the idler's centre (on the pivot)
+    local links, shockOn, ic                              -- twinlink, fourbar: the linkage
+    local L1, L2, L3, L4                                  -- its frame pivots and their tips
+    local shEye                                           -- the link eye the shock's rear end is on
+    if frameKind == "highpivot" then
+        -- the pivot well above the ring, in front of the seat tube, the shock's eye
+        -- straight over it on the swingarm's tab
+        piv = V(bb[1] - 0.5, 0, bb[3] + 9.0)
+        shS = V(piv[1] + 0.4, 0, piv[3] + 4.2)
+        shF = add(shS, mul(shDir, 9.0))
+        bossY = 1.45
+        idler = piv
+        junction = { { bb[1], bb[3], 1.25 } }
+    elseif frameKind == "twinlink" then
+        -- the lower link: on the junction behind the bottom bracket, its tip up at
+        -- the seat tube and an arm forward to the shock; the upper link on a lug
+        -- at the back of the seat tube. They turn opposite ways.
+        L1 = V(bb[1] - 2.4, 0, bb[3] + 2.2)               -- lower link, frame pivot
+        L2 = add(L1, V(1.2, 0, 2.08))                     -- ... and its tip on the rear triangle
+        shEye = V(bb[1] + 0.8, 0, bb[3] + 5.0)            -- ... and its arm's eye, the shock's
+        L3 = add(onST(bb[3] + 10.0), V(-0.5, 0, 0))       -- upper link, frame pivot
+        L4 = add(L3, V(-3.48, 0, 0.93))                   -- ... and its tip
+        shS = shEye
+        junction = { { bb[1], bb[3], 1.25 }, { L1[1], L1[3], 1.0 } }
+        shockOn = "linkL"
+        links = { { group = "linkL", pivot = L1, tip = L2 }, { group = "linkU", pivot = L3, tip = L4 } }
+    elseif frameKind == "fourbar" then
+        -- the main pivot above the ring carries the chainstay; its other end is the
+        -- pivot just ahead of the axle. The rocker turns on the seat tube.
+        L1 = V(bb[1] + 1.2, 0, bb[3] + 4.6)               -- main pivot
+        L2 = V(rear[1] + 3.4, 0, rear[3] - 0.4)           -- the chainstay's pivot ahead of the axle
+        L3 = onST(bb[3] + 12.0)                           -- the rocker's pivot, through the seat tube
+        L4 = add(L3, V(-4.8, 0, 0.4))                     -- the rocker's seat-stay eye
+        shEye = add(L3, V(2.4, 0, 1.0))                   -- the rocker's shock eye
+        shS = shEye
+        junction = { { bb[1], bb[3], 1.25 }, { L1[1], L1[3], 1.25 } }
+        shockOn = "linkR"
+        links = { { group = "linkC", pivot = L1, tip = L2 }, { group = "linkR", pivot = L3, tip = L4 } }
+    end
+    local linkRange
+    if links then
+        ic = meet(L1, L2, L3, L4)
+        piv = ic
+        -- how far the linkage reaches, as the rear axle's height: a short-link rear end
+        -- runs into a dead point before a simulated wheel's full travel, and is drawn
+        -- stopped there, as the fork's lowers are at forkSlide
+        local function reach(want)
+            local d1, _, ra, ux, uz = G.FourBar(L1[1], L1[3], L2[1], L2[3], L3[1], L3[3], L4[1], L4[3], rear[1], rear[3], want, math.rad(80))
+            if not d1 then return 0 end
+            return uz + (rear[1] - L2[1]) * sin(ra) + (rear[3] - L2[3]) * cos(ra)
+        end
+        linkRange = { reach(-40) + 0.1, min(reach(40) - 0.1, opt.restLength or 16) }
+    end
 
     ------------------------------------------------------------------
     -- FRONT TRIANGLE
@@ -729,8 +903,12 @@ G.RegisterKind("dh", function(opt, G)
     -- BB shell (83 mm) and the forged junction that carries the pivot
     lathe(P, { { 0, -1.68, true }, { 0.98, -1.68, true }, { 1.04, -1.5 }, { 1.04, 1.5 }, { 0.98, 1.68, true }, { 0, 1.68, true } }, bb, Y, 28)
     do
-        local loop = circleHull({ { bb[1], bb[3], 1.25 }, { piv[1], piv[3], 1.25 }, { dt1[1] + 1.6, dt1[3] + 1.4, 1.0 },
-                                  { onST(bb[3] + 5.2)[1], bb[3] + 5.2, 0.85 } }, 20)
+        local cs = {}
+        for i, c in ipairs(junction) do cs[i] = c end
+        local jz = bb[3] + (frameKind == "twinlink" and 3.6 or 5.2)
+        cs[#cs + 1] = { dt1[1] + 1.6, dt1[3] + 1.4, 1.0 }
+        cs[#cs + 1] = { onST(jz)[1], jz, 0.85 }
+        local loop = circleHull(cs, 20)
         local fr = {}
         for i, yy in ipairs({ -1.25, -1.05, 1.05, 1.25 }) do
             fr[i] = { V(0, yy, 0), V(1, 0, 0), V(0, 0, 1) }
@@ -748,11 +926,49 @@ G.RegisterKind("dh", function(opt, G)
         end)
     end
     -- the main pivot's axle and its caps
-    sweep(Al, { add(piv, V(0, -2.55, 0)), add(piv, V(0, 2.55, 0)) }, 0.42, 16)
-    for _, s in ipairs({ 1, -1 }) do
-        lathe(Bk, { { 0, 0, true }, { 0.62, 0, true }, { 0.62, 0.15 }, { 0.5, 0.22, true }, { 0, 0.22, true } }, add(piv, V(0, 2.55 * s, 0)), V(0, s, 0), 16)
+    local mainPiv = (frameKind == "fourbar") and L1 or (not links and piv)
+    if mainPiv then
+        sweep(Al, { add(mainPiv, V(0, -2.55, 0)), add(mainPiv, V(0, 2.55, 0)) }, 0.42, 16)
+        for _, s in ipairs({ 1, -1 }) do
+            lathe(Bk, { { 0, 0, true }, { 0.62, 0, true }, { 0.62, 0.15 }, { 0.5, 0.22, true }, { 0, 0.22, true } }, add(mainPiv, V(0, 2.55 * s, 0)), V(0, s, 0), 16)
+        end
     end
-    -- the shock's frame mount: two ears on the down tube with the bolt
+    if frameKind == "highpivot" then
+        -- the forged plate the high pivot sits in, off the seat tube, and the idler:
+        -- a 16t sprocket on the pivot's axle that the chain's top run goes over
+        local cs = { { piv[1], piv[3], 1.2 }, { onST(bb[3] + 4.5)[1], bb[3] + 4.5, 0.85 }, { onST(piv[3] + 2.6)[1], piv[3] + 2.6, 0.85 } }
+        local loop = circleHull(cs, 20)
+        local fr = {}
+        for i, yy in ipairs({ -1.0, -0.82, 0.82, 1.0 }) do fr[i] = { V(0, yy, 0), V(1, 0, 0), V(0, 0, 1) } end
+        ext(P, fr, function(i)
+            if i == 1 or i == 4 then
+                local c = { 0, 0 }
+                for _, q in ipairs(loop) do c[1], c[2] = c[1] + q[1], c[2] + q[2] end
+                c[1], c[2] = c[1] / #loop, c[2] / #loop
+                local out = {}
+                for j, q in ipairs(loop) do out[j] = { c[1] + (q[1] - c[1]) * 0.94, c[2] + (q[2] - c[2]) * 0.94 } end
+                return out
+            end
+            return loop
+        end)
+        sprocket(Bk, idler, -1.97, 16, 0.14, 0.5)
+        lathe(Al, { { 0.44, -0.3, true }, { 0.75, -0.3, true }, { 0.75, 0.3, true }, { 0.44, 0.3, true } }, V(idler[1], -1.97, idler[3]), Y, 16)
+    elseif frameKind == "twinlink" then
+        -- the lower link's axle through the junction; the upper link's ears off the seat tube
+        sweep(Al, { add(L1, V(0, -1.7, 0)), add(L1, V(0, 1.7, 0)) }, 0.32, 14)
+        pivotEars(M, P, L3, onST(L3[3] - 1.4), onST(L3[3] + 1.4), 0.95, 1.4)
+    elseif frameKind == "fourbar" then
+        -- the rocker's pivot: a boss through the seat tube
+        lathe(P, { { 0, -1.12, true }, { 0.72, -1.12, true }, { 0.78, -0.95 }, { 0.78, 0.95 }, { 0.72, 1.12, true }, { 0, 1.12, true } }, L3, Y, 20)
+    end
+    -- the shock's frame mount: two ears on the down tube with the bolt. The
+    -- twin-link's shock lies along the down tube; the four-bar's stands up from
+    -- low on it to the rocker.
+    if frameKind == "twinlink" then
+        shF = add(shEye, mul(norm(sub(dt0, dt1)), 8.5))
+    elseif frameKind == "fourbar" then
+        shF = V(bb[1] + 3.2, 0, bb[3] + 6.0)
+    end
     do
         local dtAt = shF[1]
         local best, bi = 1e9, 1
@@ -783,7 +999,7 @@ G.RegisterKind("dh", function(opt, G)
         local bp = circleHull({ { bb[1], bb[3], 1.6 }, { bb[1] - 2.0, bb[3] + 2.1, 0.5 }, { bb[1] + 2.5, bb[3] + 1.4, 0.5 }, { bb[1] + 0.6, bb[3] - 2.3, 0.5 } }, 16)
         plate(Gb, bp, V(0, -1.75, 0), V(1, 0, 0), V(0, 0, 1), 0.14)
         -- upper guide: a slider box over the ring's top, behind
-        local ga = math.rad(118)
+        local ga = math.rad(v.guideA or 118)
         local gp = V(bb[1] + cos(ga) * (ringPR + 0.15), chainY, bb[3] + sin(ga) * (ringPR + 0.15))
         local gt = V(-sin(ga), 0, cos(ga))
         local gr = V(cos(ga), 0, sin(ga))
@@ -837,16 +1053,17 @@ G.RegisterKind("dh", function(opt, G)
     local SP = M:bucket("swingarm", "paint")
     local SB = M:bucket("swingarm", "black")
     local SCd = M:bucket("swingarm", "chrome", true)
-    do
+    local bw = (bossY < 1.85) and 0.3 or 0.55              -- the bosses' half width
+    if not links then
         -- pivot bosses outside the junction
         for _, s in ipairs({ 1, -1 }) do
-            lathe(SP, { { 0, -0.55, true }, { 0.9, -0.55, true }, { 0.98, -0.4 }, { 0.98, 0.4 }, { 0.9, 0.55, true }, { 0, 0.55, true } },
-                  add(piv, V(0, 1.85 * s, 0)), Y, 22)
+            lathe(SP, { { 0, -bw, true }, { 0.9, -bw, true }, { 0.98, -bw + 0.15 }, { 0.98, bw - 0.15 }, { 0.9, bw, true }, { 0, bw, true } },
+                  add(piv, V(0, bossY * s, 0)), Y, 22)
         end
         -- chain stays: inboard of the chain until behind the ring, then out to the dropouts
         local function cstay(s)
             local yIn = (s < 0) and 1.35 or 1.85
-            return spline({ add(piv, V(-0.4, 1.85 * s, -0.1)), add(piv, V(-3.5, yIn * s, -1.6)), V(rear[1] + 7.5, yIn * s, rear[3] + 1.6),
+            return spline({ add(piv, V(-0.4, bossY * s, -0.1)), add(piv, V(-3.5, yIn * s, -1.6)), V(rear[1] + 7.5, yIn * s, rear[3] + 1.6),
                             V(rear[1] + 3.2, (dropY - 0.1) * s, rear[3] + 0.55), V(rear[1] + 1.3, dropY * s, rear[3] + 0.35) }, 5)
         end
         local function sstay(s)
@@ -860,9 +1077,13 @@ G.RegisterKind("dh", function(opt, G)
             local yk = spline({ add(bridge, V(-0.2, 1.75 * s, 0)), add(bridge, V(2.0, 1.6 * s, 1.1)), add(shS, V(-1.5, 1.15 * s, 0.1)), add(shS, V(0.3, 1.05 * s, 0)) }, 5)
             rrTube(SP, yk, function(t) return 0.75 - 0.15 * t end, 0.32, 0.25, 16, V(0, 0, 1))
             -- the brace: from the bridge down to the pivot boss, closing the triangle
-            local br = spline({ add(bridge, V(0.1, 1.85 * s, -0.2)), lerp(add(bridge, V(0, 1.9 * s, 0)), add(piv, V(0, 1.85 * s, 0)), 0.5),
-                                add(piv, V(-0.5, 1.85 * s, 0.6)) }, 5)
+            local br = spline({ add(bridge, V(0.1, 1.85 * s, -0.2)), lerp(add(bridge, V(0, 1.9 * s, 0)), add(piv, V(0, bossY * s, 0)), 0.5),
+                                add(piv, V(-0.5, bossY * s, 0.6)) }, 5)
             rrTube(SP, br, 0.55, 0.36, 0.25, 16, V(0, 0, 1))
+            if idler then
+                -- the high pivot's tab: from the bosses straight up to the shock's eye
+                plate(SP, circleHull({ { piv[1], piv[3], 0.95 }, { shS[1] + 0.3, shS[3], 0.7 } }, 16), V(0, 1.2 * s, 0), V(1, 0, 0), V(0, 0, 1), 0.3, { smooth = true })
+            end
             -- the dropout plate round the axle
             local loop = circleHull({ { rear[1], rear[3], 0.95 }, { rear[1] + 1.5, rear[3] + 0.45, 0.55 }, { rear[1] + 0.9, rear[3] + 1.25, 0.5 } }, 16)
             plate(SP, loop, V(0, dropY * s, 0), V(1, 0, 0), V(0, 0, 1), 0.36, { smooth = true })
@@ -877,6 +1098,92 @@ G.RegisterKind("dh", function(opt, G)
         -- the shock's swingarm eye: a cross bolt through the yoke's ends
         sweep(M:bucket("swingarm", "alloy"), { add(shS, V(0.3, -1.25, 0)), add(shS, V(0.3, 1.25, 0)) }, 0.2, 10)
         for _, s in ipairs({ 1, -1 }) do capScrew(SCd, add(shS, V(0.3, 1.25 * s, 0)), V(0, s, 0), 0.2, 0.1) end
+    elseif frameKind == "twinlink" then
+        -- THE REAR TRIANGLE, one piece: an upright either side of the seat tube from
+        -- the lower link's tip to the upper's, the stays back from it, the dropouts
+        local upY = 1.95
+        local function upright(s)
+            return spline({ add(L2, V(0, upY * s, 0)), add(lerp(L2, L4, 0.5), V(-0.45, upY * s, 0)), add(L4, V(0, upY * s, 0)) }, 5)
+        end
+        -- the chain stays run over the chain's top run, then out past it to the dropouts
+        local function cstay(s)
+            return spline({ add(L2, V(-0.3, upY * s, -0.5)), V(L2[1] - 4.5, (upY + 0.5) * s, L2[3] - 2.2),
+                            V(rear[1] + 3.2, (dropY - 0.1) * s, rear[3] + 0.55), V(rear[1] + 1.3, dropY * s, rear[3] + 0.35) }, 5)
+        end
+        local function sstay(s)
+            return spline({ V(rear[1] + 0.9, dropY * s, rear[3] + 1.0), V(rear[1] + 3.5, (dropY - 0.25) * s, rear[3] + 4.6),
+                            add(L4, V(-2.4, (upY + 0.2) * s, -1.7)), add(L4, V(-0.3, upY * s, -0.1)) }, 6)
+        end
+        for _, s in ipairs({ 1, -1 }) do
+            rrTube(SP, upright(s), 0.66, 0.3, 0.25, 16, V(1, 0, 0))
+            rrTube(SP, cstay(s), function(t) return 0.72 - 0.27 * t end, function(t) return 0.42 - 0.08 * t end, 0.3, 18, V(0, 0, 1))
+            rrTube(SP, sstay(s), function(t) return 0.42 + 0.16 * t end, 0.36, 0.28, 16, V(0, 0, 1))
+            -- the eyes at the two links' tips
+            for _, e in ipairs({ L2, L4 }) do
+                lathe(SP, { { 0, -0.3, true }, { 0.74, -0.3, true }, { 0.8, -0.15 }, { 0.8, 0.15 }, { 0.74, 0.3, true }, { 0, 0.3, true } },
+                      add(e, V(0, upY * s, 0)), Y, 18)
+            end
+            local loop = circleHull({ { rear[1], rear[3], 0.95 }, { rear[1] + 1.5, rear[3] + 0.45, 0.55 }, { rear[1] + 0.9, rear[3] + 1.25, 0.5 } }, 16)
+            plate(SP, loop, V(0, dropY * s, 0), V(1, 0, 0), V(0, 0, 1), 0.36, { smooth = true })
+        end
+        -- the bridges: across the uprights behind the seat tube, and between the chain stays
+        bridge = add(L4, V(-1.0, 0, -1.4))
+        sweep(SP, { add(bridge, V(0, upY, 0)), add(bridge, V(0, -upY, 0)) }, 0.42, 14, { capStart = false, capEnd = false })
+        do
+            local l, r = cstay(1), cstay(-1)
+            local i = floor(#l * 0.4)
+            rrTube(SP, { l[i], r[i] }, 0.42, 0.38, 0.2, 14, V(0, 0, 1))
+        end
+        -- THE LINKS: the lower a bell crank, its arm forward to the shock; the upper a dog-bone
+        linkPlates(M, "linkL", { L1, L2, shEye }, 0.72, 1.5, 0.25, "black")
+        linkPlates(M, "linkU", { L3, L4 }, 0.68, 1.25, 0.25, "black")
+    elseif frameKind == "fourbar" then
+        -- THE SEAT STAYS carry the axle: a dropout round it and down to the
+        -- chainstay's pivot ahead of it, the stays up to the rocker
+        local function sstay(s)
+            return spline({ V(rear[1] + 0.9, dropY * s, rear[3] + 1.0), V(rear[1] + 3.5, (dropY - 0.25) * s, rear[3] + 4.6),
+                            add(L4, V(-2.6, 2.0 * s, -2.4)), add(L4, V(-0.2, 1.75 * s, -0.1)) }, 6)
+        end
+        for _, s in ipairs({ 1, -1 }) do
+            rrTube(SP, sstay(s), function(t) return 0.45 + 0.17 * t end, 0.38, 0.28, 16, V(0, 0, 1))
+            lathe(SP, { { 0, -0.3, true }, { 0.7, -0.3, true }, { 0.76, -0.15 }, { 0.76, 0.15 }, { 0.7, 0.3, true }, { 0, 0.3, true } },
+                  add(L4, V(0, 1.75 * s, 0)), Y, 18)
+            local loop = circleHull({ { rear[1], rear[3], 0.95 }, { L2[1], L2[3], 0.75 }, { rear[1] + 0.9, rear[3] + 1.25, 0.5 } }, 16)
+            plate(SP, loop, V(0, dropY * s, 0), V(1, 0, 0), V(0, 0, 1), 0.36, { smooth = true })
+            -- the bearing cap of the pivot ahead of the axle, outside the dropout
+            lathe(SP, { { 0, 0, true }, { 0.6, 0, true }, { 0.6, 0.12 }, { 0.5, 0.2, true }, { 0, 0.2, true } },
+                  add(L2, V(0, (dropY + 0.18) * s, 0)), V(0, s, 0), 14)
+        end
+        bridge = sstay(1)[floor(#sstay(1) * 0.72)]
+        bridge = V(bridge[1], 0, bridge[3])
+        sweep(SP, { add(bridge, V(0, 2.1, 0)), add(bridge, V(0, -2.1, 0)) }, 0.42, 14, { capStart = false, capEnd = false })
+        -- THE CHAINSTAYS: a link from the main pivot to the pivot ahead of the axle,
+        -- inboard of the chain until behind the ring
+        local CP = M:bucket("linkC", "paint")
+        local csY = dropY - 0.42
+        local function cstay(s)
+            local yIn = (s < 0) and 1.35 or 1.85
+            return spline({ add(L1, V(-0.4, 1.85 * s, -0.1)), add(L1, V(-3.5, yIn * s, -1.6)), V(L2[1] + 5.0, yIn * s, L2[3] + 0.9),
+                            V(L2[1] + 1.4, csY * s, L2[3] + 0.15), V(L2[1] + 0.3, csY * s, L2[3]) }, 5)
+        end
+        for _, s in ipairs({ 1, -1 }) do
+            lathe(CP, { { 0, -0.55, true }, { 0.9, -0.55, true }, { 0.98, -0.4 }, { 0.98, 0.4 }, { 0.9, 0.55, true }, { 0, 0.55, true } },
+                  add(L1, V(0, 1.85 * s, 0)), Y, 22)
+            rrTube(CP, cstay(s), function(t) return 0.72 - 0.3 * t end, function(t) return 0.42 - 0.12 * t end, 0.28, 18, V(0, 0, 1))
+            lathe(CP, { { 0, -0.2, true }, { 0.66, -0.2, true }, { 0.7, -0.1 }, { 0.7, 0.1 }, { 0.66, 0.2, true }, { 0, 0.2, true } },
+                  add(L2, V(0, csY * s, 0)), Y, 18)
+        end
+        do
+            local l, r = cstay(1), cstay(-1)
+            local i = floor(#l * 0.35)
+            rrTube(CP, { l[i], r[i] }, 0.42, 0.38, 0.2, 14, V(0, 0, 1))
+        end
+        sweep(M:bucket("linkC", "alloy"), { V(L2[1], -dropY - 0.38, L2[3]), V(L2[1], dropY + 0.38, L2[3]) }, 0.2, 10)
+        for _, s in ipairs({ 1, -1 }) do capScrew(M:bucket("linkC", "chrome", true), V(L2[1], (dropY + 0.38) * s, L2[3]), V(0, s, 0), 0.24, 0.1) end
+        -- THE ROCKER: on the seat tube, its back eye on the seat stays, its front on the shock
+        linkPlates(M, "linkR", { L3, shEye, L4 }, 0.72, 1.3, 0.25, "paint")
+    end
+    do
         -- the rear thru-axle
         axleParts(M, "swingarm", rear, dropY + 0.25, 0.3)
         -- the hanger and the derailleur, the brake on the left
@@ -892,19 +1199,37 @@ G.RegisterKind("dh", function(opt, G)
     local lo = V(up[1] + 0.85, chainY, up[3] - 2.65)
     derailleur(M, "swingarm", V(rear[1] - 0.2, -dropY - 0.3, rear[3] - 1.0), up, lo, chainY)
     do
-        local path = chainPath({ { bb[1], bb[3], ringPR, 1 }, { rear[1], rear[3], pitchRadius(cogs[onCog]), 1 },
-                                 { up[1], up[3], pitchRadius(11), -1 }, { lo[1], lo[3], pitchRadius(11), 1 } })
-        chainLinks(M:bucket("swingarm", "steel", true), path, chainY)
+        local circ = { { bb[1], bb[3], ringPR, 1 }, { rear[1], rear[3], pitchRadius(cogs[onCog]), 1 },
+                       { up[1], up[3], pitchRadius(11), -1 }, { lo[1], lo[3], pitchRadius(11), 1 } }
+        if idler then table.insert(circ, 2, { idler[1], idler[3], pitchRadius(16), 1 }) end
+        local path = chainPath(circ)
+        -- The single pivot's chain all moves with the swingarm, as it always has: its
+        -- pivot is just over the ring. The others' pivots are far from it, so the links
+        -- on the ring stay on the frame, and the high pivot's run up to its idler too
+        -- (the idler is on the pivot's axle, so the run from it back turns with the arm).
+        local pick
+        if frameKind ~= "single" then
+            local FS = M:bucket("frame", "steel", true)
+            pick = function(a)
+                local dx, dz = a[1] - bb[1], a[2] - bb[3]
+                if dx * dx + dz * dz < (ringPR + 0.4) ^ 2 then return FS end
+                if idler and a[1] > idler[1] + 0.2 and a[2] > bb[3] then return FS end
+                return nil
+            end
+        end
+        chainLinks(M:bucket("swingarm", "steel", true), path, chainY, nil, pick)
     end
-    -- rear brake: 203 mm rotor (on the wheel), four-piston caliper on the left
+    -- rear brake: 203 mm rotor (on the wheel), four-piston caliper on the left; its
+    -- hose along the seat stay to the bridge and on to the front of the rear end
     local rotor = 4.0
+    local hoseEnd = (frameKind == "twinlink" and L2) or (frameKind == "fourbar" and add(L4, V(1.2, 0, -1.6))) or piv
     do
         local cc = caliper(M, "swingarm", rear, rotor, hubR - 0.12, math.rad(148), true)
         -- its post mount out of the seat stay
         local a = math.rad(148)
         local pm = add(rear, mul(V(cos(a), 0, sin(a)), rotor + 0.2))
         box(SB, V(pm[1], hubR + 0.25, pm[3]), V(0.9, 0, 0.3), V(0, 0.18, 0), V(-0.15, 0, 0.5))
-        sweep(M:bucket("swingarm", "black", true), spline({ add(cc, V(0.2, 0.8, 0.5)), V(rear[1] + 4.0, 2.4, 3.6), add(bridge, V(1.5, 2.2, -2.5)), add(piv, V(-0.5, 2.6, 1.0)) }, 6), 0.1, 6)
+        sweep(M:bucket("swingarm", "black", true), spline({ add(cc, V(0.2, 0.8, 0.5)), V(rear[1] + 4.0, 2.4, 3.6), add(bridge, V(1.5, 2.2, -2.5)), add(hoseEnd, V(-0.5, 2.6, 1.0)) }, 6), 0.1, 6)
     end
 
     ------------------------------------------------------------------
@@ -1071,12 +1396,22 @@ G.RegisterKind("dh", function(opt, G)
         gripR = gripR, gripL = gripL,
         bellPivot = bellPivot, bellAxis = bellAxis,
         swingPivot = piv,
-        shock = { frame = shF, swing = shS, r = 0.9 },
+        shock = { frame = shF, swing = shS, r = 0.9, on = shockOn },
+        links = links, linkRange = linkRange,
         forkSlide = travel,
         stand = add(bb, V(-3.5, 1.8, 0.3)),
     }
     return M
-end)
+end
+
+-- the Downhill Bike: a single pivot
+G.RegisterKind("dh", function(opt, G) return dhBike(opt, G, {}) end)
+-- twin short links, the shock low along the down tube; a degree steeper, a little less fork
+G.RegisterKind("twinlink", function(opt, G) return dhBike(opt, G, { frame = "twinlink", head = 63.5, travel = 5.8, saddleDrop = 0.3 }) end)
+-- the four-bar on 29-inch wheels (its registry's radius): a degree slacker
+G.RegisterKind("fourbar", function(opt, G) return dhBike(opt, G, { frame = "fourbar", head = 62.5 }) end)
+-- the high pivot and its idler; the chain guide sits where the chain leaves the ring for it
+G.RegisterKind("highpivot", function(opt, G) return dhBike(opt, G, { frame = "highpivot", head = 63, travel = 6.3, guideA = 25, saddleDrop = 0.45 }) end)
 
 --------------------------------------------------------------------------
 -- THE E-BIKE

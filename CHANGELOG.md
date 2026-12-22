@@ -7,8 +7,12 @@ a Workshop update goes out only when the owner says so.
 
 ## 1.4.11 -- not on the Workshop yet
 
-**Stamina off, and your body in first person**
+**Three more downhill bikes, stamina off, and your body in first person**
 
+- Three new downhill bikes, each with its own frame and ride (credit: Sk0T1na)
+  - Twin-Link DH Bike: two short links and a low shock; the lightest and quickest to turn, the best to pedal and pop
+  - Four-Bar DH Bike: 29-inch wheels, the longest and steadiest at speed, rolls over the most
+  - High-Pivot DH Bike: an idler on the chain, the most travel and the hardest landings, but the heaviest and slowest to pedal
 - Stamina can be switched off: Options > BMX > Server > How the bike rides > Stamina (`bmx_stamina 0`), and SHIFT sprints for as long as you hold it (credit: camel_please)
 - First-person body view: Options > BMX > Camera > First-person body (`bmx_cam_body 1`) with first person on. You see your own arms, legs and tricks from the rider's eyes, and your head is still there for everyone else (credit: yermachello)
 - Full-body first-person addons (such as FPV System) no longer leave the rider headless or the camera in the wrong place while riding: with one on, BMX's first person switches to the body view by itself

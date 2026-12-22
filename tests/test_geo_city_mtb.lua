@@ -29,7 +29,9 @@ local function geo()
 end
 
 local G = geo()
-local KINDS = { "city", "dh", "ebike" }
+local KINDS = { "city", "dh", "ebike", "twinlink", "fourbar", "highpivot" }
+-- the downhill bikes other than the Downhill Bike: the same builder, other frames
+local DH_FRAMES = { "twinlink", "fourbar", "highpivot" }
 
 -- The registry, as the game has it.
 local sv = F.server()
@@ -143,7 +145,7 @@ T.test("geo city/mtb: the layout has every anchor the drawing and the rider use"
 end)
 
 T.test("geo city/mtb: the saddle's top is where the rider sits", function()
-    local role = { city = "leather", dh = "seat", ebike = "seat" }
+    local role = { city = "leather", dh = "seat", ebike = "seat", twinlink = "seat", fourbar = "seat", highpivot = "seat" }
     for _, kind in ipairs(KINDS) do
         local seat = opts[kind].seat
         local want = { seat[1] - 0.5, 0, seat[3] + 2.0 }
@@ -177,7 +179,7 @@ T.test("geo city/mtb: the bottom bracket, the cranks and the grips are where the
             dh    = { x = { bx - 3.0, bx + 1.0 }, z = { bz - 3.2, bz + 0.5 }, y = { 10.0, 16.0 } },
             ebike = { x = { bx - 1.5, bx + 1.5 }, z = { bz - 1.5, bz + 1.0 }, y = { yin - 1.0, yout + 0.5 } },
         }
-        local e = env[kind]
+        local e = env[kind] or env.dh
         for _, g in ipairs({ "gripR", "gripL" }) do
             local side = (g == "gripR") and -1 or 1
             for _, endp in ipairs({ "A", "B" }) do
@@ -323,6 +325,127 @@ T.test("geo dh: a swingarm about its pivot, a shock between frame and swingarm, 
     end, function(b) return b.mat == "black" end)
     T.ok(lowTop + L.forkSlide < crownLo, "fully compressed, the lowers miss the crown: " .. lowTop .. " + " .. L.forkSlide .. " < " .. crownLo)
     T.ok(crownLo - L.forkSlide > opts.dh.radius + 0.4, "fully compressed, the tyre misses the crown")
+end)
+
+-- THE OTHER DOWNHILL FRAMES. Each still has a swingarm (the part that carries the rear
+-- axle), a shock between the frame and the part that drives it, and sliding lowers;
+-- the linkages add their links, each hung on a frame pivot with its tip on the swingarm,
+-- and turn the swingarm about where the links' lines meet (cl_init.lua DrawDetailed).
+-- In side view (x/z): a link's plates and bolts are either side of the frame, not at y = 0.
+local function nearestXZ(M, group, p)
+    local best = math.huge
+    each(M, group, function(v) best = math.min(best, math.sqrt((v.p[1] - p[1]) ^ 2 + (v.p[3] - p[3]) ^ 2)) end)
+    return best
+end
+
+T.test("geo dh frames: each a real rear suspension, its links joined where the drawing turns them", function()
+    for _, kind in ipairs(DH_FRAMES) do
+        local M = built[kind]
+        local L = M.layout
+        local st = G.Stats(M)
+        T.ok((st.swingarm or 0) > 3000, kind .. ": a swingarm group")
+        T.ok((st.forkLower or 0) > 1000, kind .. ": a forkLower group")
+        T.ok(L.swingPivot and L.shock and L.shock.frame and L.shock.swing, kind .. ": the pivot and the shock")
+        T.ok(nearest(M, "frame", L.shock.frame) < 1.1, kind .. ": the shock's front eye is on the frame")
+        T.ok(nearestXZ(M, L.shock.on or "swingarm", L.shock.swing) < 0.3, kind .. ": the shock's rear eye is on " .. (L.shock.on or "the swingarm"))
+        T.between(dist(L.shock.frame, L.shock.swing), 6, 13, kind .. ": a shock's length")
+        for _, s in ipairs({ 1, -1 }) do
+            T.ok(nearest(M, "swingarm", { L.rear[1], 3.1 * s, L.rear[3] }) < 1.0, kind .. ": a dropout on the swingarm, side " .. s)
+            T.ok(nearest(M, "forkLower", { L.front[1], 2.9 * s, L.front[3] }) < 1.0, kind .. ": the front axle in the lowers, side " .. s)
+        end
+        if kind == "highpivot" then
+            T.ok(L.links == nil, "highpivot: one pivot, no links")
+            T.ok(L.swingPivot[3] - L.bb[3] > 8, "highpivot: the pivot is high over the bottom bracket: " .. (L.swingPivot[3] - L.bb[3]))
+            T.ok(nearestXZ(M, "frame", L.swingPivot) < 0.5, "highpivot: the pivot is on the frame")
+            T.ok(nearestXZ(M, "swingarm", L.swingPivot) < 0.5, "highpivot: and the swingarm hangs on it")
+            -- the idler: chain on the frame round the pivot, up from the ring
+            local onIdler = 0
+            each(M, "frame", function(v)
+                local d = math.sqrt((v.p[1] - L.swingPivot[1]) ^ 2 + (v.p[3] - L.swingPivot[3]) ^ 2)
+                if d < 2.0 and v.p[2] < -1.5 then onIdler = onIdler + 1 end
+            end, function(b) return b.mat == "steel" end)
+            T.ok(onIdler > 100, "highpivot: the chain runs over an idler on the pivot: " .. onIdler)
+        else
+            T.eq(#L.links, 2, kind .. ": two links")
+            local pts = {}
+            for _, ln in ipairs(L.links) do
+                T.ok((st[ln.group] or 0) > 300, kind .. ": " .. ln.group .. " is modelled")
+                T.ok(nearestXZ(M, "frame", ln.pivot) < 0.3, kind .. ": " .. ln.group .. "'s pivot is on the frame")
+                T.ok(nearestXZ(M, ln.group, ln.pivot) < 0.3, kind .. ": " .. ln.group .. " hangs on its pivot")
+                T.ok(nearestXZ(M, ln.group, ln.tip) < 0.3, kind .. ": " .. ln.group .. " reaches its tip")
+                T.ok(nearestXZ(M, "swingarm", ln.tip) < 0.3, kind .. ": " .. ln.group .. "'s tip is on the swingarm")
+                pts[#pts + 1] = ln
+            end
+            -- the swingarm turns about where the links' lines meet: the instant centre
+            local function off(ln)
+                local ux, uz = ln.tip[1] - ln.pivot[1], ln.tip[3] - ln.pivot[3]
+                local n = math.sqrt(ux * ux + uz * uz)
+                return math.abs((L.swingPivot[1] - ln.pivot[1]) * uz - (L.swingPivot[3] - ln.pivot[3]) * ux) / n
+            end
+            for _, ln in ipairs(pts) do
+                T.ok(off(ln) < 1e-6, kind .. ": the pivot is on " .. ln.group .. "'s line")
+            end
+            -- the drawing's pose for an axle height (BMX.BikeGeo.FourBar): the axle gets
+            -- there, and both links stay whole on the rear triangle, through the travel
+            local A, B = L.links[1], L.links[2]
+            local function rot(p, c0, a) -- p turned by a about c0, in x/z
+                local dx, dz = p[1] - c0[1], p[3] - c0[3]
+                return { c0[1] + dx * math.cos(a) - dz * math.sin(a), c0[3] + dx * math.sin(a) + dz * math.cos(a) }
+            end
+            -- it reaches from (nearly) the full extension the simulation gives the wheel
+            -- to most of its compression; past that it is drawn stopped (as the fork is)
+            local _, _, C = optsFor(kind)
+            local sag = C.Chassis.mass * 600 * 0.5 / C.Wheel.spring
+            T.ok(L.linkRange and L.linkRange[1] < -sag + 1.2, kind .. ": reaches down to full extension: " .. tostring(L.linkRange and L.linkRange[1]) .. " vs " .. -sag)
+            T.ok(L.linkRange and L.linkRange[2] > (C.Wheel.restLength - sag) * 0.75, kind .. ": and up most of the travel: " .. tostring(L.linkRange and L.linkRange[2]) .. " of " .. (C.Wheel.restLength - sag))
+            local lastX = math.huge
+            for _, want in ipairs({ L.linkRange[1], -1, 2, 4, 6, math.min(L.linkRange[2], C.Wheel.restLength - sag) }) do
+                local d1, d2, ra, ux, uz = G.FourBar(A.pivot[1], A.pivot[3], A.tip[1], A.tip[3], B.pivot[1], B.pivot[3],
+                    B.tip[1], B.tip[3], L.rear[1], L.rear[3], want, math.rad(80))
+                T.ok(d1 ~= nil, kind .. ": the linkage closes")
+                local function rearOf(p)
+                    local dx, dz = p[1] - A.tip[1], p[3] - A.tip[3]
+                    return { ux + dx * math.cos(ra) - dz * math.sin(ra), uz + dx * math.sin(ra) + dz * math.cos(ra) }
+                end
+                local axle = rearOf(L.rear)
+                T.near(axle[2], want, 1e-3, kind .. ": the axle at " .. want)
+                for _, ln in ipairs({ { A, d1 }, { B, d2 } }) do
+                    local onLink, onRear = rot(ln[1].tip, ln[1].pivot, ln[2]), rearOf(ln[1].tip)
+                    T.near(math.sqrt((onLink[1] - onRear[1]) ^ 2 + (onLink[2] - onRear[2]) ^ 2), 0, 1e-6,
+                        kind .. ": " .. ln[1].group .. " joined to the rear at " .. want)
+                end
+                T.ok(math.abs(ra) < math.rad(35), kind .. ": the rear triangle turns no more than a swingarm")
+                if want <= 6 then
+                    T.ok(axle[1] <= lastX + 1e-6, kind .. ": the axle goes back as it rises (" .. want .. ")")
+                    lastX = axle[1]
+                end
+            end
+        end
+        -- the rear axle moves back as it rises (more for the high pivot), never forward
+        local rx, rz = L.rear[1] - L.swingPivot[1], L.rear[3] - L.swingPivot[3]
+        local vx, vz = rz, -rx           -- the axle's way, turning the rear end up
+        if vz < 0 then vx, vz = -vx, -vz end
+        T.ok(vx <= 0, kind .. ": the axle goes up and back, not forward")
+        -- fully compressed, the lowers miss the lower crown and the tyre the crowns
+        local s = L.steer
+        local function along(p) return (p[1] - L.front[1]) * s[1] + (p[2] - L.front[2]) * s[2] + (p[3] - L.front[3]) * s[3] end
+        local lowTop, crownLo = -math.huge, math.huge
+        each(M, "forkLower", function(v) lowTop = math.max(lowTop, along(v.p)) end)
+        each(M, "fork", function(v)
+            if math.abs(v.p[2]) > 1.5 then crownLo = math.min(crownLo, along(v.p)) end
+        end, function(b) return b.mat == "black" end)
+        T.ok(lowTop + L.forkSlide < crownLo, kind .. ": fully compressed, the lowers miss the crown")
+        T.ok(crownLo - L.forkSlide > opts[kind].radius + 0.4, kind .. ": fully compressed, the tyre misses the crown")
+    end
+    -- the axle path: the high pivot's goes back the most
+    local function back(kind)
+        local L = built[kind].layout
+        local rx, rz = L.rear[1] - L.swingPivot[1], L.rear[3] - L.swingPivot[3]
+        return math.abs(rz) / math.sqrt(rx * rx + rz * rz)    -- the backward share of the axle's way up
+    end
+    T.ok(back("highpivot") > back("twinlink") and back("highpivot") > back("fourbar") and back("highpivot") > back("dh"),
+        string.format("the high pivot's axle goes back the most: %.2f vs %.2f, %.2f, %.2f",
+            back("highpivot"), back("twinlink"), back("fourbar"), back("dh")))
 end)
 
 T.test("geo ebike: a motor round the bottom bracket, the battery in the down tube", function()

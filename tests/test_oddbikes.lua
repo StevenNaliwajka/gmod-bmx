@@ -12,11 +12,14 @@
 
     DH. The stock bike with more travel, bigger tyres and a heavier frame, and nothing new
     in the code: long travel is a spring, a damper and a stepMax, and what it does on a drop
-    is the plant's to say.
+    is the plant's to say. The three other downhill frames (twin-link, four-bar on 29-inch
+    wheels, high pivot) are the same with their own numbers, held to the same rules, and
+    drawn with their linkages joined through the travel.
 ----------------------------------------------------------------------------]]
 
 local F = require("lib.fixture")
 local gmod = require("lib.gmod")
+local MF = require("lib.meshfake")
 local IN = gmod.IN
 
 local function classOf(sv, id) return sv.env.BMX.ClassFor(id) end
@@ -523,4 +526,135 @@ T.test("dh: bmx_spawn dh spawns it, built, and respects bmx_allow_bikes", functi
     sv.world.time = sv.world.time + 2
     sv:command("bmx_spawn", ply, "dh")
     T.eq(#sv.env.ents.FindByClass("bmx_dh"), 1, "switched off: no second")
+end)
+
+--------------------------------------------------------------------------
+-- The other downhill bikes
+--------------------------------------------------------------------------
+
+local DH_FRAMES = { "twinlink", "fourbar", "highpivot" }
+
+T.test("dh frames: each registers clean, a downhill bike by the Downhill Bike's rules", function()
+    local sv = F.server()
+    local B = sv.env.BMX
+    T.eq(#sv.errors, 0, "nothing rejected: " .. table.concat(sv.errors, " | "))
+    local st = B.ConfigFor(B.Bikes.stock)
+    for _, id in ipairs(DH_FRAMES) do
+        local d = B.Bikes[id]
+        T.ok(d, id .. " registered")
+        T.eq(d.family, "bike", id .. ": a bike")
+        T.eq(d.look, id, id .. ": its own model")
+        T.ok(d.printName:find("DH Bike$") ~= nil, id .. ": named as a downhill bike: " .. d.printName)
+        T.ok(#d.description > 40, id .. ": says how it rides")
+        T.eq(sv.lists.SpawnableEntities["bmx_" .. id].Subcategory, "Bikes", id .. ": in the spawn menu under Bikes")
+        local c = B.ConfigFor(d)
+        T.ok(c.Wheel.restLength >= 1.75 * st.Wheel.restLength, id .. ": long travel: " .. c.Wheel.restLength)
+        T.ok(c.Wheel.radius >= 13.5 and c.Wheel.grip > st.Wheel.grip, id .. ": big knobbly tyres")
+        T.ok(c.Chassis.mass >= 1.3 * st.Chassis.mass, id .. ": heavy: " .. c.Chassis.mass)
+        -- THE SAG MUST BE UNDER stepMax, and leave travel (the registry's note)
+        local sag = c.Chassis.mass * 600 * 0.5 / c.Wheel.spring
+        T.ok(sag < c.Wheel.stepMax, id .. ": the sag " .. sag .. " is under the step limit " .. c.Wheel.stepMax)
+        T.ok(sag < c.Wheel.restLength * 0.4, id .. ": a good deal of the travel left")
+        T.ok(c.Wheel.stepMax <= c.Wheel.radius * 0.5, id .. ": no step taller than half the wheel")
+        -- the damper about critical, and the spring not ringing (w * dt about 0.3)
+        local crit = 2 * math.sqrt(c.Wheel.spring * 19.8)
+        T.between(c.Wheel.damper / crit, 0.9, 1.4, id .. ": the damper about critical")
+        T.between(math.sqrt(c.Wheel.spring / 19.8) / 66, 0.25, 0.35, id .. ": w * dt")
+        T.eq(B.FreewheelPoints(d), 54, id .. ": a downhill hub's freewheel")
+    end
+    -- and they differ the way their descriptions say
+    local function cfg(id) return B.ConfigFor(B.Bikes[id]) end
+    local dh, tw, fb, hp = cfg("dh"), cfg("twinlink"), cfg("fourbar"), cfg("highpivot")
+    T.ok(tw.Chassis.mass < dh.Chassis.mass and tw.Wheel.wheelbase < dh.Wheel.wheelbase, "the twin-link is lighter and shorter")
+    T.ok(tw.Wheel.spring < dh.Wheel.spring and tw.Drive.crankTorque > dh.Drive.crankTorque, "softer, and pedals better")
+    T.ok(fb.Wheel.radius > dh.Wheel.radius and fb.Wheel.wheelbase > dh.Wheel.wheelbase, "the four-bar is bigger-wheeled and longer")
+    T.ok(fb.Wheel.rollingResistance < dh.Wheel.rollingResistance, "and rolls better")
+    T.ok(hp.Wheel.restLength > dh.Wheel.restLength and hp.Crash.maxImpactSpeed > dh.Crash.maxImpactSpeed, "the high pivot takes the biggest hits")
+    T.ok(hp.Chassis.mass > dh.Chassis.mass and hp.Drive.crankTorque < dh.Drive.crankTorque, "and is heavy and drags its idler")
+end)
+
+T.test("dh frames: each rests ON ITS SPRINGS, and bmx_spawn makes it", function()
+    for _, id in ipairs(DH_FRAMES) do
+        local sv, e = ridden(id)
+        local C = e:Cfg()
+        sv:run(1)
+        for i, w in ipairs(e.wheels) do
+            T.ok(w.compression > 2 and w.compression < C.Wheel.restLength * 0.5, id .. ": wheel " .. i .. " is sprung: " .. w.compression)
+        end
+        T.ok(e:GetPos().z > 6, id .. ": up off its hull: " .. e:GetPos().z)
+        local sv2 = F.server()
+        local ply = sv2:player("Spawner")
+        ply:SetPos(sv2.env.Vector(0, 0, 0))
+        ply._eyeTrace = { Hit = true, HitPos = sv2.env.Vector(100, 0, 0), HitNormal = sv2.env.Vector(0, 0, 1) }
+        sv2:command("bmx_spawn", ply, id)
+        T.eq(#sv2.env.ents.FindByClass("bmx_" .. id), 1, id .. ": bmx_spawn makes one")
+    end
+end)
+
+T.test("dh frames: a 4 m drop at speed is landed, aboard, without a crash", function()
+    for _, id in ipairs(DH_FRAMES) do
+        local sv, e = ridden(id)
+        local E = sv.env
+        local crashed = {}
+        E.hook.Add("BMX_Crashed", "t", function(b, ply, why) crashed[#crashed + 1] = why end)
+        F.input(e, { throttle = 0.5 })
+        sv:run(3)
+        local p = e:GetPhysicsObject()
+        p:SetPos(e:GetPos() + E.Vector(0, 0, 160))
+        p:SetVelocity(E.Vector(150, 0, 0))
+        sv:run(4)
+        T.ok(E.IsValid(e:GetDriver()), id .. ": aboard after the drop")
+        T.eq(#crashed, 0, id .. ": no crash: " .. table.concat(crashed, ","))
+    end
+end)
+
+-- THE LINKAGES AS DRAWN (cl_init.lua DrawDetailed, BMX.BikeGeo.FourBar): the bike set down
+-- lower and lower on its wheels, every link stays on its frame pivot and on the rear end,
+-- the rear wheel on the rear end's axle, and the tyre on the ground while the linkage reaches.
+T.test("dh frames (client): the links stay joined and the rear tyre on the ground through the travel", function()
+    for _, id in ipairs({ "twinlink", "fourbar" }) do
+        local _, world = F.server()
+        local cl = F.client(world)
+        MF.enable(cl)
+        local E, B = cl.env, cl.env.BMX
+        B.BikeMesh.Clear()
+        local ent = cl:clientEntity(B.ClassFor(id))
+        local C = ent:Cfg()
+        local R = C.Wheel.radius
+        local sag = C.Chassis.mass * 600 * 0.5 / C.Wheel.spring
+        ent:SetPos(E.Vector(0, 0, R - sag))
+        local lay
+        local dd = ent.DrawDetailed
+        ent.DrawDetailed = function(self, model, S) lay = model.layout return dd(self, model, S) end
+        T.ok(MF.ready(cl, ent), id .. ": the model is built")
+        T.ok(lay and lay.links and #lay.links == 2 and lay.linkRange, id .. ": a linkage in the layout")
+        local axleAt0
+        for _, comp in ipairs({ sag - 3, sag, sag + 3, sag + 6 }) do
+            ent:SetPos(E.Vector(0, 0, R - comp))
+            MF.draw(cl, ent)
+            local frameM, swingM, wheelM = MF.group(cl, "frame"), MF.group(cl, "swingarm"), MF.group(cl, "wheelR")
+            for _, ln in ipairs(lay.links) do
+                local lm = MF.group(cl, ln.group)
+                T.ok(lm ~= nil, id .. ": " .. ln.group .. " is drawn")
+                if lm then
+                    T.near((lm:Apply(ln.pivot) - frameM:Apply(ln.pivot)):Length(), 0, 0.01, id .. ": " .. ln.group .. " on its frame pivot at " .. comp)
+                    T.near((lm:Apply(ln.tip) - swingM:Apply(ln.tip)):Length(), 0, 0.01, id .. ": " .. ln.group .. " joined to the rear end at " .. comp)
+                end
+            end
+            local axle = wheelM:Apply(E.Vector(0, 0, 0))
+            T.near((axle - swingM:Apply(lay.rear)):Length(), 0, 0.01, id .. ": the wheel on the rear end's axle at " .. comp)
+            local z = comp - sag
+            if z > lay.linkRange[1] + 0.2 and z < lay.linkRange[2] - 0.2 then
+                T.near(axle.z, R, 0.3, id .. ": the tyre on the ground at " .. comp .. " of compression")
+            end
+            local onChassis = axle - ent:GetPos()
+            if comp == sag then axleAt0 = onChassis end
+            if comp == sag + 6 and axleAt0 then
+                T.ok(onChassis.z > axleAt0.z + 3 and onChassis.x < axleAt0.x, id .. ": compressed, the axle rises on the chassis and goes back")
+            end
+            local sh = lay.shock
+            T.ok(sh and sh.on and MF.group(cl, sh.on), id .. ": the shock is driven by a link")
+        end
+        T.eq(#cl.errors, 0, id .. ": no errors: " .. table.concat(cl.errors, " | "))
+    end
 end)

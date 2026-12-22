@@ -869,6 +869,11 @@ end
 --   forkSlide            a telescopic fork: group "forkLower" (and the front
 --                        wheel) slides along the steer axis, up to this far
 --   shock = { frame, swing, r }  a rear shock drawn between those two points
+--                        (`on = "<link group>"`: its rear eye rides that link)
+--   links = { { group, pivot, tip }, { ... } }  a four-bar rear end (a twin-link,
+--                        a four-bar): two link groups on frame pivots, their tips
+--                        on the swingarm, solved exactly (BMX.BikeGeo.FourBar);
+--                        linkRange = { lo, hi }: the rear axle's heights it reaches
 --   bb2 gripS = { r, l }  a second crankset and the stoker's grips (a tandem)
 --   bellPivot bellAxis   the bell lever's hinge (group "bellLever")
 --   stand                where the kickstand hangs from
@@ -930,7 +935,36 @@ function ENT:DrawDetailed(model, S)
     -- The swingarm, turned about its pivot until the rear axle is at the height the
     -- simulation has the rear wheel.
     local swingMap = frameMap
-    if lay.swingPivot then
+    local linkMaps = {}
+    local function turnedAbout(p, a)
+        local c, sn = math.cos(a), math.sin(a)
+        return function(m)
+            local dx, dz = m.x - p.x, m.z - p.z
+            return frameMap(Vector(p.x + dx * c - dz * sn, m.y, p.z + dx * sn + dz * c))
+        end
+    end
+    local GEO = BMX.BikeGeo
+    if lay.links and #lay.links == 2 and GEO and GEO.FourBar then
+        -- A FOUR-BAR: link 1 turned until the axle is where the simulation has it, link
+        -- 2 and the rear triangle wherever that puts them, exactly.
+        local A, B = lay.links[1], lay.links[2]
+        local want = toModel(S.rPos).z
+        if lay.linkRange then want = math.Clamp(want, lay.linkRange[1], lay.linkRange[2]) end
+        local d1, d2, ra, ux, uz = GEO.FourBar(A.pivot.x, A.pivot.z, A.tip.x, A.tip.z, B.pivot.x, B.pivot.z,
+            B.tip.x, B.tip.z, rearA.x, rearA.z, want, math.rad(80))
+        if d1 then
+            local c, sn = math.cos(ra), math.sin(ra)
+            local t1 = A.tip
+            swingMap = function(m)
+                local dx, dz = m.x - t1.x, m.z - t1.z
+                return frameMap(Vector(ux + dx * c - dz * sn, m.y, uz + dx * sn + dz * c))
+            end
+            linkMaps[A.group] = turnedAbout(A.pivot, d1)
+            linkMaps[B.group] = turnedAbout(B.pivot, d2)
+        else
+            linkMaps[A.group], linkMaps[B.group] = frameMap, frameMap
+        end
+    elseif lay.swingPivot then
         local piv = lay.swingPivot
         local rT = toModel(S.rPos)
         local rx, rz = rearA.x - piv.x, rearA.z - piv.z
@@ -974,6 +1008,9 @@ function ENT:DrawDetailed(model, S)
     BM.BeginLighting(self:LocalToWorld(Vector(0, 0, 14 * k)), self)
         BM.DrawGroup(model, "frame", matFromMap(frameMap), paint, lod)
         if groups.swingarm then BM.DrawGroup(model, "swingarm", matFromMap(swingMap), paint, lod) end
+        for g, map in pairs(linkMaps) do
+            if groups[g] then BM.DrawGroup(model, g, matFromMap(map), paint, lod) end
+        end
         BM.DrawGroup(model, "fork", matFromMap(forkMap), paint, lod)
         if groups.forkLower then BM.DrawGroup(model, "forkLower", matFromMap(lowerMap), paint, lod) end
         BM.DrawGroup(model, "bars", matFromMap(barsDraw), paint, lod)
@@ -1005,7 +1042,7 @@ function ENT:DrawDetailed(model, S)
 
         -- A rear shock, between the frame and the swingarm, as long as they make it.
         if lay.shock and lod < 2 then
-            local a, b = frameMap(lay.shock.frame), swingMap(lay.shock.swing)
+            local a, b = frameMap(lay.shock.frame), (linkMaps[lay.shock.on] or swingMap)(lay.shock.swing)
             local d = b - a
             local L = d:Length()
             if L > 1 then

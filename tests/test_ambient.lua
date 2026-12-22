@@ -409,6 +409,7 @@ T.test("sounds: only a vehicle with a freewheel ticks when it coasts", function(
     local cl = F.client(world)
     local B = cl.env.BMX
     for id, want in pairs({ stock = true, road = true, dh = true, ebike = true,
+                            twinlink = true, fourbar = true, highpivot = true,
                             fixie = false, unicycle = false, penny = false, city = false,
                             emoto = false, dirtbike = false, moped = false,
                             skateboard = false, scooter = false, skates = false }) do

@@ -235,7 +235,7 @@ end
 -- How many times a freewheel clicks per turn of the wheel against the cranks: its
 -- engagement points. A BMX cassette hub has about 36; a downhill hub is a loud,
 -- quick 54; a pedal-assist hub motor a coarse 24.
-local POINTS = { dh = 54, ebike = 24 }
+local POINTS = { dh = 54, twinlink = 54, fourbar = 54, highpivot = 54, ebike = 24 }
 function BMX.FreewheelPoints(def)
     return def and POINTS[def.id] or 36
 end

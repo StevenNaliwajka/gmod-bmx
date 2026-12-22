@@ -65,7 +65,8 @@ DrawDetailed places them:
 | group | moves with |
 |---|---|
 | `frame` | the chassis (everything rigid: frame, saddle, rear brake, chain, mudguards, rack, lights, engine, bodywork) |
-| `swingarm` | turns about `layout.swingPivot` (y axis) with the rear wheel's travel |
+| `swingarm` | turns about `layout.swingPivot` (y axis) with the rear wheel's travel; with `layout.links`, it is the rear triangle the two links carry |
+| `link*` | a link of a four-bar rear end (`layout.links` names each one's group: the DH bikes' `linkL`, `linkU`, `linkC`, `linkR`), turned about its frame pivot |
 | `fork` | steers about the head tube (upper fork, crown, front mudguard if it steers) |
 | `forkLower` | steers, and slides along the steer axis with the front wheel's travel (`layout.forkSlide`) |
 | `bars` | steers (and spins, and turns down): stem, bars, grips, levers, the bell's dome |
@@ -92,7 +93,8 @@ Vectors; nested tables are fine):
 | `pegs = { r = , l = }` | instead of pedals: where the rider's feet rest (a motorbike) |
 | `gripR`, `gripL` = `{ A = , B = }` | each grip, inner end A, outer end B, in the bars' (unsteered) space. Right is -y. The hands hold them |
 | `stemTop` | the turndown's pivot (default headT) |
-| `swingPivot`, `shock = { frame =, swing =, r = }` | rear suspension |
+| `swingPivot`, `shock = { frame =, swing =, r = }` | rear suspension (`shock.on = "<link group>"`: its rear eye rides that link, not the swingarm) |
+| `links = { { group =, pivot =, tip = }, { ... } }`, `linkRange = { lo, hi }` | a four-bar rear end (a twin-link; a four-bar with its chainstay pivot ahead of the axle): each link turns about its `pivot` on the frame, its `tip` on the swingarm. The drawing solves it exactly for the rear axle's height (`BMX.BikeGeo.FourBar`, cl_geo_mtb.lua), within `linkRange` (the heights it reaches before a dead point; past them it is drawn stopped, as the fork's lowers are at `forkSlide`). `swingPivot` is then where the links' lines meet, for reference |
 | `forkSlide` | a telescopic fork's travel |
 | `bb2`, `gripS = { r =, l = }` | a second crankset and the stoker's grips (a tandem) |
 | `bellPivot`, `bellAxis` | the bell lever's hinge (G.parts.bell returns them) |

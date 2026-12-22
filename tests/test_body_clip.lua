@@ -782,8 +782,8 @@ end
 -- where there are pegs, a tandem's stoker on theirs, a child in the child seat.
 --------------------------------------------------------------------------
 local RIDES = {}
-for _, id in ipairs({ "stock", "cruiser", "dh", "fixie", "mini", "road", "tandem", "city", "penny", "unicycle", "ebike",
-                      "dirtbike", "emoto", "moped" }) do
+for _, id in ipairs({ "stock", "cruiser", "dh", "twinlink", "fourbar", "highpivot", "fixie", "mini", "road", "tandem", "city",
+                      "penny", "unicycle", "ebike", "dirtbike", "emoto", "moped" }) do
     RIDES[#RIDES + 1] = { id = id, name = id, scen = S.bike }
 end
 RIDES[#RIDES + 1] = { id = "scooter", name = "scooter", scen = S.scooter }

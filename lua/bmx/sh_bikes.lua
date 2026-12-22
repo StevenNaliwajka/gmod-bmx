@@ -877,6 +877,99 @@ BMX.RegisterBike("dh", {
 })
 
 --------------------------------------------------------------------------
+-- THE OTHER DOWNHILL BIKES: the three other ways a downhill frame is built (the
+-- models: cl_geo_mtb.lua, one builder with four frames). Each is the Downhill Bike's
+-- numbers moved the way its frame moves them, and nothing new in the code, as the
+-- Downhill Bike is nothing new. Every rule in the note above holds for each: the sag
+-- (mass * 600 * 0.5 / spring) under stepMax and under 0.4 of the travel, the damper
+-- about critical, w * dt about 0.3.
+--
+-- THE TWIN-LINK: two short links that turn opposite ways carry the rear triangle,
+-- and the shock lies low along the down tube.
+--   Wheel spring 7000, damper 780   the plush one: the softest spring of the four (sag
+--                               4.8). Critical for 7000 is 2*sqrt(7000*19.8) = 745
+--   restLength 14, bumpStop 120000   two units less travel than the others: short links
+--                               reach a dead point (the drawing stops at it, cl_geo_mtb.lua
+--                               linkRange), and 14 keeps all but the last of the stroke
+--                               inside what they reach. The firmer bump stop is for the
+--                               rarer times it runs out
+--   mass 112, wheelbase 45      the lightest and the shortest of the four: quicker to turn
+--   Drive crankTorque 410000    its links hold the rear end up under pedalling (that is
+--                               what the design is for), so more of a pedal stroke drives
+--   Hop popSpeed 175            lighter, and a firm platform to push off
+--   Balance leanKp 320          answers the lean a little quicker
+--
+-- THE FOUR-BAR on 29-inch wheels: the chainstay pivots just ahead of the axle, the
+-- seat stays carry it, a rocker on the seat tube drives an upright shock.
+--   Wheel radius 14.5           29-inch wheels (the platform has one wheel size per bike for
+--                               the drawing and the gearing, so no mixed sizes: both 29)
+--   stepMax 7.0                 half the bigger radius is 7.25, the tallest step it rolls
+--                               onto; the sag (4.2) is well under either
+--   restLength 15, spring 8800, damper 900   a little less travel and a firmer, more
+--                               neutral spring: the four-bar is the even, predictable one.
+--                               w * dt = sqrt(8800/19.8)/66 = 0.32
+--   rollingResistance 0.014     big wheels roll over what a 27.5 drops into
+--   mass 122, wheelbase 48      the longest: the steadiest at speed, the slowest to turn
+--   Drive gearRatio 2.05        the bigger wheel's top speed at the Downhill Bike's legs
+--   Balance leanKp 280, fadeInHigh 80   slower to lean in, whole sooner: it wants to go straight
+--
+-- THE HIGH PIVOT: one pivot well above the chainring, an idler on it for the chain.
+--   restLength 17, spring 7600, damper 960   the axle moves BACK as it rises, so a square
+--                               hit is met going its way: the most travel of the four, a
+--                               soft spring (sag 5.0) and a heavy damper to soak it
+--   Crash soakSpeed 420, maxImpactSpeed 580   the hardest landings it rides away from
+--   mass 126                    the idler, its bearings and a bigger frame: the heaviest
+--   rollingResistance 0.018, crankTorque 350000   the idler drags the chain: it pedals worst
+--   grip 1.75                   the wheel tracking the ground through the hits
+BMX.RegisterBike("twinlink", {
+    look        = "twinlink",      -- its model (docs/MODELS.md)
+    printName   = "Twin-Link DH Bike",
+    description = "Downhill bike with two short counter-rotating links and a low shock: the plushest rear and a little less travel, the lightest and quickest to turn of the downhill bikes, and the best to pedal and pop.",
+    colorIndex  = 4,
+    physics = {
+        Chassis = { mass = 112, seatOffset = Vector(-12.1, 0, 20.75) },    -- x 45/39
+        Wheel   = { radius = 13.5, wheelbase = 45, restLength = 14, spring = 7000, damper = 780,
+                    bumpStop = 120000, stepMax = 6.5, grip = 1.7, rollingResistance = 0.016 },
+        Drive   = { gearRatio = 2.2, crankTorque = 410000, maxCadence = 11, dragArea = 0.0062 },
+        Hop     = { popSpeed = 175 },
+        Crash   = { soakSpeed = 380, maxImpactSpeed = 520 },
+        Balance = { leanKp = 320, fadeInHigh = 90 },
+    },
+})
+
+BMX.RegisterBike("fourbar", {
+    look        = "fourbar",       -- its model (docs/MODELS.md)
+    printName   = "Four-Bar DH Bike",
+    description = "Four-bar downhill bike on 29-inch wheels: the big wheels roll over roots and holes, it is the longest and steadiest at speed, and the slowest to turn.",
+    colorIndex  = 11,
+    physics = {
+        Chassis = { mass = 122, seatOffset = Vector(-12.9, 0, 22.15) },    -- x 48/39
+        Wheel   = { radius = 14.5, wheelbase = 48, restLength = 15, spring = 8800, damper = 900,
+                    bumpStop = 90000, stepMax = 7.0, grip = 1.7, rollingResistance = 0.014 },
+        Drive   = { gearRatio = 2.05, crankTorque = 380000, maxCadence = 11, dragArea = 0.0064 },
+        Hop     = { popSpeed = 155 },
+        Crash   = { soakSpeed = 380, maxImpactSpeed = 520 },
+        Balance = { leanKp = 280, fadeInHigh = 80 },
+    },
+})
+
+BMX.RegisterBike("highpivot", {
+    look        = "highpivot",     -- its model (docs/MODELS.md)
+    printName   = "High-Pivot DH Bike",
+    description = "High-pivot downhill bike with an idler on the chain: the rear wheel moves back over square hits, so it soaks the biggest landings of the downhill bikes, but it is the heaviest and the idler drags when you pedal.",
+    colorIndex  = 2,
+    physics = {
+        Chassis = { mass = 126, seatOffset = Vector(-12.65, 0, 21.7) },    -- x 47/39
+        Wheel   = { radius = 13.5, wheelbase = 47, restLength = 17, spring = 7600, damper = 960,
+                    bumpStop = 90000, stepMax = 6.5, grip = 1.75, rollingResistance = 0.018 },
+        Drive   = { gearRatio = 2.2, crankTorque = 350000, maxCadence = 11, dragArea = 0.0064 },
+        Hop     = { popSpeed = 150 },
+        Crash   = { soakSpeed = 420, maxImpactSpeed = 580 },
+        Balance = { leanKp = 300, fadeInHigh = 90 },
+    },
+})
+
+--------------------------------------------------------------------------
 -- THE TEST CART: the platform's proof that it is not a bicycle.
 --
 -- Four wheels in a rectangle, no balance mode at all (`none`: it stands on its

@@ -878,6 +878,7 @@ end
 --   bellPivot bellAxis   the bell lever's hinge (group "bellLever")
 --   stand                where the kickstand hangs from
 --   cable lever gyro     the BMX's brake-cable loop
+local NO_LINKS = {}               -- DrawDetailed's link maps on a bike without links (never written)
 function ENT:DrawDetailed(model, S)
     local BM = BMX.BikeMesh
     local k, fwd, up, right = S.k, S.fwd, S.up, S.right
@@ -935,18 +936,19 @@ function ENT:DrawDetailed(model, S)
     -- The swingarm, turned about its pivot until the rear axle is at the height the
     -- simulation has the rear wheel.
     local swingMap = frameMap
-    local linkMaps = {}
-    local function turnedAbout(p, a)
-        local c, sn = math.cos(a), math.sin(a)
-        return function(m)
-            local dx, dz = m.x - p.x, m.z - p.z
-            return frameMap(Vector(p.x + dx * c - dz * sn, m.y, p.z + dx * sn + dz * c))
-        end
-    end
+    local linkMaps = NO_LINKS       -- (a table and closures only for a bike with links: this runs every frame)
     local GEO = BMX.BikeGeo
     if lay.links and #lay.links == 2 and GEO and GEO.FourBar then
         -- A FOUR-BAR: link 1 turned until the axle is where the simulation has it, link
         -- 2 and the rear triangle wherever that puts them, exactly.
+        local function turnedAbout(p, a)
+            local c, sn = math.cos(a), math.sin(a)
+            return function(m)
+                local dx, dz = m.x - p.x, m.z - p.z
+                return frameMap(Vector(p.x + dx * c - dz * sn, m.y, p.z + dx * sn + dz * c))
+            end
+        end
+        linkMaps = {}
         local A, B = lay.links[1], lay.links[2]
         local want = toModel(S.rPos).z
         if lay.linkRange then want = math.Clamp(want, lay.linkRange[1], lay.linkRange[2]) end

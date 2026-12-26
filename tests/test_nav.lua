@@ -290,6 +290,42 @@ T.test("nav: a remesh round a piece leaves no ground covered twice, and the new 
     T.eq(#sv.errors, 0, "no errors: " .. table.concat(sv.errors, " | "))
 end)
 
+-- A map can be hollow under its ground. A whole build prunes what no spawn reaches; a
+-- remesh prunes nothing, and laid areas on a floor 3000 u under gm_flatgrass wherever a
+-- park piece was placed.
+T.test("nav: a remesh lays no ground on a floor hidden under the map", function()
+    local E = env()
+    local N = E.BMX.Nav
+    local nm = fakeNavmesh(E)
+    E.navmesh = nm
+    E.SysTime = E.SysTime or os.clock
+    local g = 0
+    do local tr = E.util.TraceLine({ start = E.Vector(0, 0, 200), endpos = E.Vector(0, 0, -500), mask = E.MASK_SOLID }) g = tr.HitPos.z end
+    local hidden = g - 3000
+    local line, hull = E.util.TraceLine, E.util.TraceHull
+    local function under(t)
+        if t.start.z >= g - 0.5 then return nil end
+        local hit = t.start.z > hidden and t.endpos.z <= hidden
+        local z = hit and hidden or t.endpos.z
+        return { Hit = hit, HitWorld = hit, HitPos = E.Vector(t.start.x, t.start.y, z), HitNormal = E.Vector(0, 0, 1),
+                 StartSolid = false, FractionLeftSolid = 0, Fraction = hit and (t.start.z - z) / (t.start.z - t.endpos.z) or 1 }
+    end
+    E.util.TraceLine = function(t) return under(t) or line(t) end
+    E.util.TraceHull = function(t) return under(t) or hull(t) end
+    T.eq(#N.SurfacesAt(0, 0, g + 200, g - 3400), 2, "the ground, and the floor hidden under it")
+    E.game.GetWorld().GetModelBounds = function() return E.Vector(-400, -400, g - 3400), E.Vector(400, 400, g + 300) end
+    N.Build(E.Vector(-399, -399, g - 32), E.Vector(399, 399, g + 299))
+    local function deepest()
+        local z = math.huge
+        for _, a in ipairs(nm.live()) do z = math.min(z, a.z) end
+        return z
+    end
+    T.near(deepest(), g, 1, "the map's own mesh: the ground")
+    local r = N.Remesh(E.Vector(-40, -40, g), E.Vector(40, 40, g + 20))
+    T.ok(r and r.areas > 0, "the remesh built ground: " .. tostring(r and r.areas))
+    T.near(deepest(), g, 1, "and none of it under the map")
+end)
+
 -- THE TRICK SPOTS ARE FOUND WHEN SOMETHING ASKS. Every server searched the map for the
 -- bot's spots as it loaded, and remeshed and searched again whenever park pieces came or
 -- went: ~45 s of 4 ms ticks each time, ~30% of a core in a sandbox game nobody started

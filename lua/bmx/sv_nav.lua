@@ -660,8 +660,14 @@ function Nav.Remesh(lo, hi)
     areas, lo, hi = Nav.RemeshBox(lo, hi, function(a, b)
         return navmesh.FindInBox(Vector(a.x, a.y, wlo.z), Vector(b.x, b.y, whi.z), 1e5, 1e5)
     end)
+    -- NO LOWER THAN THE MESH ALREADY WENT HERE. A keep build prunes nothing, and a map can
+    -- be hollow under its ground: placing a park on gm_flatgrass meshed a floor 3000 u down
+    -- that no rider can reach, and the trick bot set off for a ledge on it (BMX (Mode)
+    -- suite, 2026-12-26). Under the piece itself, or the lowest area it took away.
+    local low = lo.z
+    for _, a in ipairs(areas) do low = min(low, a:GetExtentInfo().lo.z) end
     for _, a in ipairs(areas) do a:Remove() end
-    return Nav.Build(Vector(lo.x, lo.y, wlo.z), Vector(hi.x, hi.y, whi.z), { keep = true })
+    return Nav.Build(Vector(lo.x, lo.y, max(wlo.z, low)), Vector(hi.x, hi.y, whi.z), { keep = true })
 end
 
 --------------------------------------------------------------------------

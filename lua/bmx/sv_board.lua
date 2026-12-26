@@ -470,6 +470,10 @@ local function transition(ent, phys, C, dt, st, b, now)
     local cl = chord:Length()
     if cl < 1 then return end
     chord = chord / cl
+    -- ONE surface, not two that face the same way: front wheels off the end of a ledge or a kerb
+    -- are over the ground below it, the back ones over its top, and the line between the two
+    -- read as a face to lie on. The nose was driven down it and the board went over.
+    if abs(chord:Dot(n)) > math.sin(T.stickSpread) then return end
     local target = n - chord * n:Dot(chord)
     if target:LengthSqr() < 1e-6 then return end
     target:Normalize()
@@ -479,20 +483,25 @@ local function transition(ent, phys, C, dt, st, b, now)
     -- (With a truck down, its speed is the wheels', untouched.)
     local v = vel
     local vn = v:Dot(n)
-    local close = -math.min(gap * T.stickClose, T.stickCloseMax)
-    if not partial and vn > close then
+    -- (At no more than the speed it may arrive at. It closed at up to 160 u/s, taken out of the
+    -- speed along the surface, and the soak below cut that to 40 a tick later, over and over:
+    -- a board coming down on the flat stood still in the air within a tenth of a second.)
+    local flat = n.z > math.cos(T.stickMinAngle)
+    local most = flat and T.stickLand or T.stickApproach
+    local close = -math.min(gap * T.stickClose, most)
+    if not partial and not flat and vn > close then
         local vt = v - n * vn
         local lt = vt:Length()
         local keep = math.sqrt(math.max(speed * speed - close * close, 0))
         if lt > 1 then v = vt * (keep / lt) + n * close end
-    elseif not partial and vn < -T.stickApproach then
-        -- ...and it does not slam into it either: past stickApproach toward the
+    elseif not partial and vn < -most then
+        -- ...and it does not slam into it either: past stickApproach (the ground: stickLand) toward the
         -- surface is soaked, as a landing's is. What it came in at is kept for the sound
         -- and the puff of that landing (OnLanded): it is soaked a few times over on the way
         -- down, and a drop off a roof arrived as a step off a kerb.
         if not st.soakAt or now - st.soakAt > 0.25 or vn < st.soakVel:Dot(n) then st.soakVel = vel end
         st.soakAt = now
-        v = v - n * (vn + T.stickApproach)
+        v = v - n * (vn + most)
     end
 
     -- The deck onto the surface: up turned toward the target, the yaw kept.

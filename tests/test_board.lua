@@ -498,6 +498,36 @@ T.test("board ride: an ollie keeps its pop in the direction of travel, not strai
     T.ok(e:GetPos().x - x0 > 60, "it carried on forward through the air: " .. e:GetPos().x - x0)
 end)
 
+-- The hold on a transition (sv_board.lua, transition()) used to run over flat ground as well, from
+-- 0.45 s after the pop: it pulled the board down at up to 160 u/s out of the speed it had, then cut
+-- that to 40, and again the next tick. A full ollie at 197 u/s was standing still in the air at
+-- 0.53 s and floated down from there (a real server, 2026-12-25; since 1.2.0).
+T.test("board ride: a full ollie on the flat lands at the speed it left at, after the hang the tricks are made in", function()
+    local sv, e = ridden()
+    press(e, { throttle = 1, fwd = 1 })
+    sv:run(5)
+    press(e, { jump = true })
+    sv:run(0.45)
+    local function across() local v = e:GetVelocity() return math.sqrt(v.x * v.x + v.y * v.y) end
+    local v0 = across()
+    press(e, {})
+    local up, down, slowest
+    local t0 = sv.world.time
+    sv:run(2, function()
+        if not up and not e.st.grounded then up = sv.world.time end
+        if up and not down then
+            slowest = math.min(slowest or 1e9, across())
+            if e.st.grounded then down = sv.world.time end
+        end
+        return down ~= nil
+    end)
+    T.ok(v0 > 120, "it was rolling: " .. v0)
+    T.ok(down, "it landed")
+    T.ok(slowest > v0 * 0.93, string.format("%.0f u/s at the slowest in the air, of %.0f", slowest or 0, v0))
+    T.between(down - up, 0.6, 0.8, "time in the air")
+    T.ok(e:GetDriver():InVehicle(), "nobody was thrown")
+end)
+
 T.test("board ride: a nollie pops the nose; the same height, the other spin", function()
     local sv, e = ridden()
     press(e, { jump = true, alt = true })

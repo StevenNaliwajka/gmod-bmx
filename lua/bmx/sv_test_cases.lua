@@ -2536,6 +2536,53 @@ function(ctx)
     ctx:between(math.deg(math.abs(ctx:st().roll)), 0, 20, "roll after landing", "deg")
 end)
 
+-- Until 1.5.0 every full ollie on the flat, and every ledge rolled off, lost its speed in the
+-- air: 197 u/s to none in a tenth of a second (sv_board.lua, transition()).
+T.Case("board_keeps_speed_in_air", { vehicle = "skateboard", timeout = 60,
+    desc = "the skateboard: a full ollie at speed, and a roll off a 20 unit ledge, come down with the speed they left with" },
+function(ctx)
+    local b, g = ctx.bike, ctx.ground
+    local function across() local v = b:GetVelocity() return math.sqrt(v.x * v.x + v.y * v.y) end
+    -- From now until it has been up and is down again: the slowest it went, and for how long.
+    local function flight(what)
+        local least, up = math.huge, nil
+        local down = ctx:waitUntil(function()
+            if not ctx:st().grounded then up = up or CurTime() end
+            if up then least = math.min(least, across()) end
+            return up ~= nil and ctx:st().grounded
+        end, 4, what)
+        return down, least, up and CurTime() - up or 0
+    end
+    boardInput(ctx, { push = true })
+    ctx:ok(boardTo(ctx, 150, 10), "rolling at 150 u/s")
+    boardInput(ctx, { jump = true })
+    ctx:wait(0.45)
+    local v0 = across()
+    boardInput(ctx, {})
+    local down, least, air = flight("the ollie to land")
+    ctx:log(string.format("ollie: left at %.0f u/s, slowest %.0f, %.2f s in the air", v0, least, air))
+    ctx:ok(down, "the ollie landed")
+    -- (More than all of it: a pop leans a little along the board, 153 to 170 on a real server.)
+    ctx:between(least / v0, 0.95, 1.25, "the ollie's speed kept")
+    ctx:between(air, 0.5, 0.85, "time in the air", "s")
+    ctx:wait(0.5)
+    ctx:ok(IsValid(b:GetDriver()), "rider still aboard after the ollie")
+
+    T.Solid(ctx, { hull({ { g.x + 300, g.z - 8 }, { g.x + 600, g.z - 8 }, { g.x + 600, g.z + 20 }, { g.x + 300, g.z + 20 } }, -100, 100) })
+    ctx:wait(0.3)
+    boardInput(ctx, {})
+    putBike(ctx, Vector(g.x + 480, g.y, g.z + 20 + BMX.RestHeight(ctx.cfg) + 0.5), Angle(0, 0, 0), Vector(150, 0, 0))
+    ctx:wait(0.2)
+    v0 = across()
+    down, least, air = flight("the drop to land")
+    ctx:log(string.format("ledge: left at %.0f u/s, slowest %.0f, %.2f s in the air", v0, least, air))
+    ctx:ok(down, "came down off the ledge")
+    ctx:between(least / v0, 0.88, 1.2, "the ledge's speed kept")
+    ctx:wait(0.5)
+    ctx:ok(IsValid(b:GetDriver()), "rider still aboard after the ledge")
+    ctx:between(math.deg(math.abs(ctx:st().roll or 0)), 0, 20, "roll after landing", "deg")
+end)
+
 -- board_crowd measures what the boards' own code COSTS, not how many ticks the
 -- server got. It used to count ticks per real second and want 0.8 of nominal; on the
 -- shared CI box (4 cores, other private srcds instances on it) that read 52 of 66
@@ -3608,13 +3655,15 @@ T.Variant("dh_lands_drop", "highpivot")
 -- of the four downhill frames. The measure is what a wheel can really be pressed in: its travel,
 -- or its radius where that is less.
 --
--- FIVE DROPS, AND THE WORST ONE COUNTS. The bike falls 3 units in a tick, so a wheel is 0 to 3
+-- FIVE DROPS: THEIR AVERAGE IS MEASURED, AND NONE MAY BOTTOM OUT. The bike falls 3 units in a tick, so a wheel is 0 to 3
 -- units into the ground when it is first found there, and that alone moves the peak by 15% to
 -- 20% of the travel: one drop passed or failed by luck (the high pivot, 4 of 6, CI 7a30255).
 -- The five start 0.6 apart, which covers the tick.
 --
--- WHERE THE LIMIT IS FROM: a real server, 2026-12-25, thirty drops each. A BMX uses 95% to 98%
+-- WHERE THE LIMITS ARE FROM: a real server, 2026-12-25, thirty drops each. A BMX uses 95% to 98%
 -- every time. The downhill bikes' worst are 92% (downhill), 85% (four-bar) and 89% (twin-link).
+-- Judged by its worst drop at 94%, the downhill bike still failed 2 runs in 30 (12.75 of 13.5);
+-- its average was 79% to 86% in them, the other three bikes' 72% to 80%.
 -- From 1 m, where this case began, all four reach 98% on an unlucky tick. The offline plant
 -- reads about 2 units lower and showed none of it.
 --------------------------------------------------------------------------
@@ -3625,7 +3674,7 @@ function(ctx)
     local usable = math.min(W.restLength, W.radius)
     ctx:wait(ctx.cfg.Crash.grace + 0.3)
     local rest, yaw = b:GetPos(), b:GetAngles().y
-    local worst, all = 0, {}
+    local peaks, all = {}, {}
     for i = 0, 4 do
         putBike(ctx, rest + Vector(0, 0, 30 + i * 0.6), Angle(0, yaw, 0), Vector(100, 0, 0))
         b:GetPhysicsObject():Wake()
@@ -3638,12 +3687,15 @@ function(ctx)
             end
             return landed and CurTime() - landed > 1
         end, 6, "landing " .. (i + 1)) then return end
-        worst, all[#all + 1] = math.max(worst, peak), string.format("%.1f", peak)
+        peaks[#peaks + 1], all[#all + 1] = peak, string.format("%.1f", peak)
     end
-    ctx:log(string.format("peak compression %.1f of %.1f, the worst of %s", worst, usable, table.concat(all, " ")))
+    local mean, worst = 0, 0
+    for _, p in ipairs(peaks) do mean, worst = mean + p / #peaks, math.max(worst, p) end
+    ctx:log(string.format("peak compression %.1f of %.1f, the average of %s", mean, usable, table.concat(all, " ")))
     ctx:ok(IsValid(b:GetDriver()), "the rider is aboard")
     ctx:ok(ctx:st().grounded, "on its wheels")
-    ctx:between(worst, usable * 0.4, usable * 0.94, "peak compression", "u")
+    ctx:between(mean, usable * 0.4, usable * 0.9, "peak compression", "u")
+    ctx:between(worst, 0, usable * 0.97, "the worst of them", "u")
     ctx:input({})
 end)
 for _, bike in ipairs({ "twinlink", "fourbar", "highpivot" }) do T.Variant("dh_soaks_drop", bike) end

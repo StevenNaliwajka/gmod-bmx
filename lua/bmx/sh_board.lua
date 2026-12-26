@@ -116,14 +116,18 @@ B.Tune = {
     -- the surface rather than off it, the gap closed, and the deck turns to lie
     -- on it at up to stickRate.
     -- Steeper than stickMaxAngle is a wall (a ledge's face): the board leaves it.
+    -- Flatter than stickMinAngle is the ground: nothing to be held onto, and its speed
+    -- along it is left alone. Coming down it is soaked to stickLand: the hang at the end of
+    -- an ollie that the double flips and the late shove-its are done in.
     ----------------------------------------------------------------------
     stickReach    = 24,
     stickMaxAngle = math.rad(80),
+    stickMinAngle = math.rad(20),
+    stickLand     = 70,             -- u/s
     stickSpread   = math.rad(20),   -- every wheel over the same surface, within this
     stickClose    = 10,      -- 1/s: of the gap to the surface, as speed toward it
-    stickCloseMax = 160,     -- u/s
     stickMinGap   = 1.5,     -- closer, the wheels and VPhysics have it
-    stickApproach = 40,      -- u/s toward the surface, at most
+    stickApproach = 40,      -- u/s toward the surface, at most, closing the gap or arriving
     stickRate     = 6,       -- rad/s
     stickGain     = 14,      -- 1/s: of the angle left, per second
     stickAfterPop = 0.45,

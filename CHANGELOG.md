@@ -41,6 +41,8 @@ For servers and modders
 
 Fixed
 - Replays (J) show the bikes and riders on maps without a 3D skybox, Petopia among them, where they showed an empty park
+- A skateboard keeps its speed through an ollie: it used to stop dead in the air just before landing
+- Rolling a skateboard off a ledge or a kerb no longer flips it over
 - Riding into a bar or a rail that stays put no longer kicks the bike up now and then
 - Watching a replay or a filmer camera from the saddle no longer blames another camera addon in chat, and no longer errors every frame with some of them
 - You no longer lose your board if you pick it up while dead, or on a server that does not let you hold it

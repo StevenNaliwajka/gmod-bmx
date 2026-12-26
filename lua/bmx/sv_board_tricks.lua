@@ -369,8 +369,11 @@ local function slideStep(ent, phys, C, dt, inp, st, b, now)
     -- can still be on the ground the tick the keys go down, and a slide begun there turned
     -- it sideways and spoiled the pop.)
     local popped = b.popAt and now - b.popAt <= T.flipWindow
+    -- ...and that CTRL is spent on the flip until it is let go: held on into the landing, the
+    -- board came down with its speed and slid sideways out of every 360 flip.
+    if not bi.duck then b.duckSpent = nil elseif popped then b.duckSpent = true end
     local ok = bi.duck and side ~= 0 and st.grounded and not st.grind and not b.manual
-        and not b.crouching and not b.kt and not b.revert and not popped
+        and not b.crouching and not b.kt and not b.revert and not popped and not b.duckSpent
     if b.powerslide then
         ok = ok and speed >= T.slideMinSpeed * 0.5
     else

@@ -66,10 +66,37 @@ function R.Measure(label, secs, cb)
     R.WrapEntities()
     local ft, last = {}, SysTime()
     local f0 = FrameNumber()
+    -- THE SLOWEST FRAMES, and what was in them: the addon's Lua that frame by name, the heap's
+    -- change (a fall is the collector's), the engine's ticks run (a listen server runs its own
+    -- in the client's frame). Says whether a long frame is ours, the server's or neither's.
+    local slow, before, heap, tick, began = {}, {}, collectgarbage("count"), engine.TickCount(), SysTime()
     hook.Add("PostRender", "realprobe", function()
         local now = SysTime()
-        ft[#ft + 1] = now - last
-        last = now
+        local dt = now - last
+        ft[#ft + 1] = dt
+        local kb, tk = collectgarbage("count"), engine.TickCount()
+        local note = #slow < 8 or dt > slow[#slow].dt
+        local top, lua = {}, 0
+        for name, x in pairs(acc) do
+            local d = x.t - (before[name] or 0)
+            before[name] = x.t
+            if d > 0 and note then
+                -- (the entity's own method is counted again under its class: once is enough)
+                if not name:find("^bmx_base:") then lua = lua + d end
+                top[#top + 1] = { name, d }
+            end
+        end
+        if note and #ft > 1 then
+            table.sort(top, function(a, b) return a[2] > b[2] end)
+            local t = {}
+            for i = 1, math.min(5, #top) do t[i] = string.format("%s %.1f", top[i][1], top[i][2] * 1000) end
+            slow[#slow + 1] = { dt = dt, s = string.format("%.1f ms at %.2f s: addon Lua %.1f, heap %+.0f KB, %d ticks (%s)",
+                dt * 1000, now - began, lua * 1000, kb - heap, tk - tick, table.concat(t, ", ")) }
+            table.sort(slow, function(a, b) return a.dt > b.dt end)
+            slow[9] = nil
+        end
+        heap, tick = kb, tk
+        last = SysTime()        -- (this note's own time is not the next frame's)
     end)
     timer.Simple(secs, function()
         hook.Remove("PostRender", "realprobe")
@@ -87,6 +114,7 @@ function R.Measure(label, secs, cb)
             local r = rows[i]
             out[#out + 1] = string.format("    %-48s %7.3f ms/frame  %6.1f calls/frame", r[1], r[2] * 1000 / frames, r[3] / frames)
         end
+        for _, f in ipairs(slow) do out[#out + 1] = "    slowest: " .. f.s end
         cb(table.concat(out, "\n"))
     end)
 end

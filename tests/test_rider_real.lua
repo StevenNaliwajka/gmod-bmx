@@ -656,3 +656,44 @@ T.test("real skeleton: a scooter leaving the ground mid-kick has the feet where 
     local w = misses(B, ply, ent.ikTargets)
     T.between(w.rFoot or 0, 0, 1.5, "the kicking foot on this frame's target, units")
 end)
+
+-- A SOLVE THAT STARTS FAR FROM ITS POSE still ends on it. The standing foot of a scooter's
+-- rider was 10 u off the deck for one frame at the bottom of a kick, its target where it had
+-- been and the pose made that frame (GPU gate, 2026-12-26: the diagnostic's note, twice):
+-- the leg's joints started a long way off and the passes ran out. From joints left anywhere
+-- they may be, 27 solves of 300 were more than 2 u off; none is now.
+T.test("real skeleton: a leg solved from joints left far off has the foot on its target the same frame", function()
+    local sv, world, cl, n = client()
+    local E, B = cl.env, cl.env.BMX
+    local ent = cl:clientEntity("bmx_scooter")
+    ent:SetPos(E.Vector(0, 0, 3)) ent:SetGrounded(true) ent:SetPushPhase(-1)
+    local ply = cl:player("Starts" .. n)
+    ply._skel = SR.load("kleiner_standing")
+    ply._vehicle = seatPod(cl, ent, B.SeatFor(ent:Bike(), ent:Cfg(), "rider"))
+    ent:SetPod(ply._vehicle) ent:SetDriver(ply)
+    cl.eyePos = ent:GetPos() + E.Vector(0, 150, 50)
+    for _ = 1, 20 do world.time = world.time + 0.01 E.hook.Run("PrePlayerDraw", ply) ent:Draw() end
+    local limb = { root = "ValveBiped.Bip01_L_Thigh", hinge = "ValveBiped.Bip01_L_Calf",
+                   eff = "ValveBiped.Bip01_L_Foot", leg = true, side = -1, target = "lFoot" }
+    local th, ca, fo = ply:LookupBone(limb.root), ply:LookupBone(limb.hinge), ply:LookupBone(limb.eff)
+    local function at(b)
+        ply:InvalidateBoneCache() ply:SetupBones()
+        return ply:GetBoneMatrix(b):GetTranslation()
+    end
+    -- (its own numbers, the same on every machine: math.random is not)
+    local seed = 7
+    local function r(a) seed = (seed * 16807) % 2147483647 return (seed / 2147483647 * 2 - 1) * a end
+    local pole = E.Vector(1, 0.6, 0.15):GetNormalized()
+    local worst, off2 = 0, 0
+    for _ = 1, 200 do
+        local a1, a2 = E.Angle(r(40), r(40), r(30)), E.Angle(r(12), r(60), r(8))
+        ply.bmxIK[th], ply.bmxIK[ca] = a1, a2
+        ply:ManipulateBoneAngles(th, a1) ply:ManipulateBoneAngles(ca, a2)
+        local target = at(th) + E.Vector(r(10), 1 + r(5), -25.5 + r(5.5))
+        B.RiderSolveLimb(ply, limb, target, pole)
+        local off = (at(fo) - target):Length()
+        worst = math.max(worst, off)
+        if off > 2 then off2 = off2 + 1 end
+    end
+    T.eq(off2, 0, "solves of 200 that left the foot over 2 u off (worst " .. string.format("%.1f", worst) .. " u)")
+end)

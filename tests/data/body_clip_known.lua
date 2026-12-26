@@ -121,7 +121,6 @@ return {
         ["rider r_shin into cranks"] = { depth = 2.15, at = "tabletop held, alloy" },
         ["rider r_thigh into l_hand"] = { depth = 1.94, at = "xup held" },
         ["rider r_shin into frame"] = { depth = 1.73, at = "tabletop, paint" },
-        ["rider r_foot into cranks"] = { depth = 1.66, at = "tabletop, alloy" },
         ["rider l_shin into pedal"] = { depth = 1.58, at = "full lock left, leather" },
         ["rider r_thigh into l_forearm"] = { depth = 1.53, at = "xup" },
         ["rider l_forearm into l_thigh"] = { depth = 1.44, at = "heelclicker" },

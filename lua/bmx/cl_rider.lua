@@ -583,12 +583,18 @@ end
 -- hop, on a 20 fps client -- the hand was left up to 8 units off the bar for that
 -- frame (2026-10-11). It goes on, up to SOLVE_PASSES, while the end of the limb is
 -- still SOLVE_CLOSE off where it is going; an ordinary frame is done in one or two.
+-- AND ON WHILE IT IS STILL FAR OFF AND GETTING NEARER. A leg that starts a long way from
+-- its pose ran out of the five: a scooter rider's standing foot 10 units off the deck for
+-- one frame at the bottom of a kick, right on the next (GPU gate, 2026-12-26; from random
+-- starts a quarter of the solves missed). Up to SOLVE_FAR_PASSES, while SOLVE_FAR off.
 local SOLVE_PASSES, SOLVE_CLOSE = 5, 0.25
+local SOLVE_FAR_PASSES, SOLVE_FAR = 14, 1
 local function solveLimb(ply, limb, T, pole)
     local rb, hb, eb = lookupBone(ply, limb.root), lookupBone(ply, limb.hinge),
         lookupBone(ply, limb.eff)
     if not (rb and hb and eb) then return end
-    for pass = 1, SOLVE_PASSES do
+    local lastOff
+    for pass = 1, SOLVE_FAR_PASSES do
         if pass > 2 then
             refresh(ply)
             local R0, F0 = bonePos(ply, rb), bonePos(ply, eb)
@@ -596,7 +602,10 @@ local function solveLimb(ply, limb, T, pole)
             local reach = want:Length()
             local la = (bonePos(ply, hb) - R0):Length() + (F0 - bonePos(ply, hb)):Length()
             if reach > 1e-3 then want = R0 + want / reach * math.min(reach, la * 0.999) end
-            if (F0 - want):Length() < SOLVE_CLOSE then break end
+            local off = (F0 - want):Length()
+            if off < SOLVE_CLOSE then break end
+            if pass > SOLVE_PASSES and (off < SOLVE_FAR or off > lastOff - 0.05) then break end
+            lastOff = off
         end
         refresh(ply)
         local R, K, F = bonePos(ply, rb), bonePos(ply, hb), bonePos(ply, eb)

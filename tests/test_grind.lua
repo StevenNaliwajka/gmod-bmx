@@ -123,6 +123,63 @@ T.test("grind: a ledge edge -> double peg grind, hanging off the drop side", fun
     T.between(peg.z - 20, 0, 1, "peg on the top")
 end)
 
+-- A ledge's edge is looked for sideways from a point on its top. On the last step before
+-- the end that look can run off the END instead: the edge read 1.6 u too far in, and the
+-- bike left the ledge turned 8 degrees (grind_ledge@fixie, 1 run in ~220, 2026-12-26).
+T.test("grind: the last step before a ledge's corner does not turn the bike", function()
+    local E0 = F.server().env
+    local worst, at, ends = 0, nil, 0
+    for _, short in ipairs({ 0.001, 0.003, 0.006, 0.01, 0.02, 0.05, 0.2, 1 }) do
+        local sv, bike = world({ { E0.Vector(-600, 0, 0), E0.Vector(380, 200, 20) } })
+        local E = sv.env
+        launch(sv, bike, 100, 2, 20, 6, 0, E.Vector(240, 0, -30))
+        sv:run(0.3)
+        local g = bike.st.grind
+        T.ok(g and g.kind == "peg", "on the edge")
+        -- A bike is never quite square to the edge: 0.3 degrees here, as on the server.
+        g.dir = E.Vector(math.cos(0.005), math.sin(0.005), 0)
+        g.n = E.BMX.RailPerp(g.dir)
+        g.side = g.n
+        local first
+        E.hook.Add("BMX_GrindEnded", "test.corner", function(_, _, why) first = first or why end)
+        -- One step, to learn how long a step is; then the one that lands `short` of the corner.
+        local steps = 0
+        local orig = E.BMX.GrindStep
+        E.BMX.GrindStep = function(ent, phys, cfg, sdt, inp, st)
+            local gr = st.grind
+            if steps == 0 then
+                local stepLen = (gr.speed - cfg.Grind.friction * sdt) * sdt
+                gr.point = E.Vector(380 - short - stepLen * gr.dir.x, gr.point.y, gr.point.z)
+            end
+            steps = steps + 1
+            orig(ent, phys, cfg, sdt, inp, st)
+            local yaw = math.abs(ent:GetAngles().y)
+            if steps <= 3 and yaw > worst then worst, at = yaw, short end
+        end
+        sv:run(0.1)
+        E.BMX.GrindStep = orig
+        if first == "end" then ends = ends + 1 end
+    end
+    T.eq(ends, 8, "every one of them let go at the end")
+    T.ok(worst < 1, string.format("turned at most %.1f degrees (landing %s u short of the corner)", worst, tostring(at)))
+end)
+
+-- ...and a corner that is a bend is still ridden round: two boxes end to end, the second
+-- turned off the first, as a kerb laid in straight pieces is.
+T.test("grind: an edge that steps aside and goes on is followed, not let go of", function()
+    local E0 = F.server().env
+    local solids = { { E0.Vector(-600, 0, 0), E0.Vector(0, 200, 20) } }
+    for i = 0, 11 do solids[#solids + 1] = { E0.Vector(i * 40, 0.3 * (i + 1), 0), E0.Vector((i + 1) * 40, 200, 20) } end
+    local sv, bike = world(solids)
+    local E = sv.env
+    launch(sv, bike, -200, 2, 20, 6, 0, E.Vector(280, 0, -30))
+    local why
+    E.hook.Add("BMX_GrindEnded", "test.bend", function(_, _, w) why = why or w end)
+    sv:run(1.6)
+    T.ok(bike.st.grind, "still on it: " .. tostring(why))
+    T.ok(bike:GetPos().x > 120, "and well past the joints: " .. tostring(bike:GetPos().x))
+end)
+
 T.test("grind: no lock-on on flat ground, across a pipe, or too slow", function()
     local sv, bike = world({})
     local E = sv.env

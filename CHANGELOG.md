@@ -45,6 +45,7 @@ Fixed
 - Rolling a skateboard off a ledge or a kerb no longer flips it over
 - Placing park pieces no longer adds trick spots on hidden floors under the map, which BMX (Mode)'s trick bot tried to ride to
 - Riding into a bar or a rail that stays put no longer kicks the bike up now and then
+- Grinding off the end of a ledge no longer twists the bike now and then
 - Watching a replay or a filmer camera from the saddle no longer blames another camera addon in chat, and no longer errors every frame with some of them
 - You no longer lose your board if you pick it up while dead, or on a server that does not let you hold it
 - The BMX Park tool showed raw text like #tool.bmx_park.left instead of its instructions

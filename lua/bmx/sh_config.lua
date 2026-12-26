@@ -1074,6 +1074,8 @@ C.Grind = {
     -- A rail's top moves this little per substep; a bigger jump is some
     -- other surface, and the grind ends rather than follow it.
     maxStepZ = 2,
+    maxStepSide = 0.15, -- an edge further aside than this in one step (0.04 is usual) may be the end's
+    cornerLook  = 2,    -- so it must still be there this much further on
     -- While grinding the rail is followed cheaply (one side, the wheels' and
     -- pegs' room) and found in full, drop and whole bike, every this many
     -- substeps: ~25 traces a substep instead of 43 (tests/test_perf.lua).

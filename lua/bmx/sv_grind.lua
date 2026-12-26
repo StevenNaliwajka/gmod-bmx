@@ -239,6 +239,17 @@ function BMX.GrindStep(ent, phys, cfg, dt, inp, st)
     local full = g.tick % G.fullEvery == 0
     local p = locate(g, look + g.dir * (v * dt), guess.z, G, ent.traceFilter, not full)
     if not p then return BMX.EndGrind(ent, phys, cfg, st, "end") end
+    -- A LEDGE'S CORNER IS NOT A BEND. An edge is found by looking sideways from the top,
+    -- and within a hundredth of a unit of the end that look runs off the END: the edge
+    -- read 1.6 u too far in, and the bike left the ledge turned 8 degrees (one grind in
+    -- about 200). An edge that jumps sideways must go on past there; a real bend does.
+    if g.kind == "peg" and abs((p - look):Dot(g.n)) > G.maxStepSide then
+        local on = p - look
+        on.z = 0
+        if not locate(g, p + on:GetNormalized() * G.cornerLook, p.z, G, ent.traceFilter, true) then
+            return BMX.EndGrind(ent, phys, cfg, st, "end")
+        end
+    end
     if g.kind == "peg" then p = p + g.side * G.pegInset end
     -- A rail does not jump. A top found well above or below where this one
     -- was going is something else -- a step, a wall, the ground under the end

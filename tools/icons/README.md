@@ -57,3 +57,28 @@ look changed on a branch.
 2. If it has no entity of its own, add a `CUSTOM` drawer to `studio_cl.lua`. If
    it needs its own camera direction, add it to `DIRS`.
 3. Shoot it, look at it, and commit the PNG with the code.
+
+## Until it is shot
+
+Shooting needs a client with a graphics card, which is not always free. A new
+entry can land before that with a render of its real mesh made offline
+(`tools/bike/export*.lua` and `showcase.py` or `preview.py`, on the same tile as
+the others), if its class is listed in `tools/icons/pending.txt`. List a class
+there too when its look changes and its picture does not show it yet. The upload
+scripts refuse to publish while the list has a class in it. Shoot it, then take
+it off the list.
+
+The park pieces can be made exactly: the game draws them as plain coloured
+triangles with no light and no texture, so the same triangles through the studio's
+camera are the same picture. This makes all of them, detail included:
+
+    lua5.1 tools/icons/park_offline.lua > /tmp/park.txt      # or a filter, e.g. bench
+    python3 tools/icons/park_offline.py /tmp/park.txt /tmp/raw
+    python3 tools/icons/compose.py /tmp/raw
+
+A vehicle can be made nearly so, from its real mesh and the studio's direction, but in a
+light that is only like the game's:
+
+    lua5.1 tools/bike/export.lua kind=trail > /tmp/trail.txt
+    python3 tools/icons/vehicle_offline.py /tmp/trail.txt bmx_trail Green /tmp/raw
+    python3 tools/icons/compose.py /tmp/raw

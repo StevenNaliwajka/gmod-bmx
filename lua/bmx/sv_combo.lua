@@ -37,13 +37,14 @@
 
         bonus = value x (n - 1)          total = value + bonus = value x n
 
-    The rider sees it build (cl_hud.lua): the chain, value x n, and then
-    LANDED with the bonus, or BAILED.
+    The rider sees it build (cl_trickhud.lua): the chain, value x n, the time left to
+    link another, and then LANDED with the bonus, or BAILED.
 ----------------------------------------------------------------------------]]
 
 BMX = BMX or {}
 
 util.AddNetworkString("bmx_combo")
+util.AddNetworkString("bmx_combo_clock")
 
 local floor, max = math.floor, math.max
 
@@ -57,6 +58,9 @@ local function valueOf(c) return c.value or c.base end
 
 local function send(ent, state, c, bonus)
     local ply = ent:GetDriver()
+    -- Got off with the chain open: it banks with nobody aboard, and its rider is still told,
+    -- or the strip would hang on their screen as if they could link another.
+    if not IsValid(ply) then ply = c.rider and c.rider[1] end
     if not IsValid(ply) then return end
     net.Start("bmx_combo", true)
         net.WriteUInt(state, 2)
@@ -66,6 +70,27 @@ local function send(ent, state, c, bonus)
         local first = math.max(1, #c.names - SHOW + 1)
         net.WriteUInt(#c.names - first + 1, 3)
         for i = first, #c.names do net.WriteString(c.names[i]) end
+    net.Send(ply)
+end
+
+-- THE GRACE CLOCK, for the bar under the chain. It starts when the wheels are plainly on
+-- the ground and is held again by the next air, grind or manual, and only the server sees
+-- which: one small message when it starts, one when it is held. Wheels that touch for an
+-- instant (a kerb, a rough landing) are not worth a message, so it is said once the clock
+-- has run CLOCK_AFTER, with what is left of it.
+-- "Held" is said again every HOLD_AGAIN while a chain is held: a long rail or manual adds no
+-- trick for many seconds, and the client drops a chain it hears nothing of (these messages
+-- are unreliable, so the end of one can be lost).
+local CLOCK_AFTER, HOLD_AGAIN = 0.08, 2
+local function sendClock(ent, left, grace)
+    local ply = ent:GetDriver()
+    if not IsValid(ply) then return end
+    net.Start("bmx_combo_clock", true)
+        net.WriteBool(left ~= nil)
+        if left then
+            net.WriteUInt(math.Clamp(floor(left * 100 + 0.5), 0, 1023), 10)
+            net.WriteUInt(math.Clamp(floor(grace * 100 + 0.5), 0, 1023), 10)
+        end
     net.Send(ply)
 end
 
@@ -103,6 +128,10 @@ function BMX.ComboAdd(ent, tricks)
         c.names[#c.names + 1] = ((t.count or 1) > 1 and (t.count .. "x ") or "") .. t.name
     end
     c.last = CurTime()
+    c.clock = nil          -- the message below holds it on the client too
+    c.said = c.last
+    c.rider = c.rider or setmetatable({}, { __mode = "v" })
+    c.rider[1] = ent:GetDriver()
     st.combo = c
     send(ent, STATE.open, c)
 end
@@ -145,7 +174,16 @@ function BMX.ComboThink(ent, st)
     if not c then return end
     if not st.grounded or st.grind or st.manual then
         c.last = CurTime()
+        if c.clock or (c.n >= 2 and c.last - (c.said or 0) >= HOLD_AGAIN) then
+            c.clock, c.said = nil, c.last
+            sendClock(ent)
+        end
         return
     end
-    if CurTime() - c.last >= ent:Cfg().Combo.grace then BMX.ComboEnd(ent, true) end
+    local ran, grace = CurTime() - c.last, ent:Cfg().Combo.grace
+    if ran >= grace then BMX.ComboEnd(ent, true) return end
+    if not c.clock and c.n >= 2 and ran >= CLOCK_AFTER then
+        c.clock = true
+        sendClock(ent, grace - ran, grace)
+    end
 end

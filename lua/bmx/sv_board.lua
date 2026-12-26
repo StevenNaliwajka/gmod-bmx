@@ -487,7 +487,11 @@ local function transition(ent, phys, C, dt, st, b, now)
         if lt > 1 then v = vt * (keep / lt) + n * close end
     elseif not partial and vn < -T.stickApproach then
         -- ...and it does not slam into it either: past stickApproach toward the
-        -- surface is soaked, as a landing's is.
+        -- surface is soaked, as a landing's is. What it came in at is kept for the sound
+        -- and the puff of that landing (OnLanded): it is soaked a few times over on the way
+        -- down, and a drop off a roof arrived as a step off a kerb.
+        if not st.soakAt or now - st.soakAt > 0.25 or vn < st.soakVel:Dot(n) then st.soakVel = vel end
+        st.soakAt = now
         v = v - n * (vn + T.stickApproach)
     end
 

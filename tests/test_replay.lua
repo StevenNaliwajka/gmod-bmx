@@ -314,6 +314,35 @@ T.test("replay: the command starts and stops playback, and the camera hooks yiel
     T.ok(not B.ReplayActive(), "stopped")
 end)
 
+T.test("replay: bmx_replay_load plays a saved replay, says why it cannot, and asks before another map's", function()
+    local s = scene()
+    local E = s.cl.env
+    local B, R = E.BMX, E.BMX.Replay
+    local said = {}
+    E.chat = { AddText = function(...) for _, v in ipairs({ ... }) do if type(v) == "string" then said[#said + 1] = v end end end }
+    local printed = E.print
+    E.print = function(...) said[#said + 1] = tostring((...)) end
+    local function last() return said[#said] or "" end
+    s.cl:command("bmx_replay_load", s.me, "nope")
+    T.ok(not B.ReplayActive(), "nothing to play")
+    T.ok(#said > 0, "and it says so")
+    local rep = sampleReplay()
+    rep.map = E.game.GetMap()
+    T.ok(R.Save("here", rep), "a replay of this map")
+    s.cl:command("bmx_replay_load", s.me, "here")
+    T.ok(B.ReplayActive(), "plays")
+    R.Stop()
+    rep.map = "gm_elsewhere"
+    R.Save("there", rep)
+    s.cl:command("bmx_replay_load", s.me, "there")
+    T.ok(not B.ReplayActive(), "another map's is not started")
+    T.ok(last():find("gm_elsewhere", 1, true), "and the message names its map: " .. last())
+    s.cl:command("bmx_replay_load", s.me, "there", "force")
+    T.ok(B.ReplayActive(), "unless forced")
+    R.Stop()
+    E.print = printed
+end)
+
 --------------------------------------------------------------------------
 -- The stand-in
 --------------------------------------------------------------------------
@@ -379,12 +408,12 @@ T.test("replay: a parked bike is recorded riderless, and drawn with no rider; it
 
     s.cl:command("bmx_replay", s.me)
     s.cl.drawnCS = {}
-    E.hook.Run("PostDrawOpaqueRenderables", false, false)
+    E.hook.Run("PostDrawOpaqueRenderables", false, true, false)
     local riders = 0
     for _, d in ipairs(s.cl.drawnCS) do if d.model:find("models/player/", 1, true) then riders = riders + 1 end end
     T.eq(riders, 1, "one rider drawn, on the bike that had one")
     s.cl.drawnCS = {}
-    E.hook.Run("PostDrawOpaqueRenderables", false, true)
+    E.hook.Run("PostDrawOpaqueRenderables", false, true, true)
     T.eq(#s.cl.drawnCS, 0, "and nothing in the 3D skybox's pass")
     s.cl:command("bmx_replay", s.me)
 

@@ -363,6 +363,9 @@ G.RegisterKind("city", function(opt, G)
     lug(dtPts, false, rDT, 2.2)
     lug(lpPts, false, rLoop, 2.0)
     lug(lpPts, true, rLoop, 1.7)
+    -- the name down each side of the down tube, between the head lug and the cranks: the
+    -- top half of the sheet, the bottom half is the chaincase's
+    G.parts.decalTube(M, "frame", dtPts, { r = rDT }, 0.16, 0.66, { rect = { 0, 0, 1, 0.5 } })
     -- seat lug with its binder bolt
     lathe(P, { { rST, -1.4, true }, { rST + 0.15, -1.3 }, { rST + 0.17, 0.2 }, { rST + 0.13, 0.42, true }, { 0.58, 0.42, true } }, stTop, stDir, 22)
     local back = norm(cross(Y, stDir))
@@ -470,6 +473,12 @@ G.RegisterKind("city", function(opt, G)
         -- the dome over the chainring and the crank's grommet
         lathe(P, { { 2.6, 0, true }, { 2.5, 0.12 }, { 2.0, 0.24 }, { 1.0, 0.3, true }, { 0, 0.3, true } }, V(bb[1], -2.93, bb[3]), V(0, -1, 0), 32)
         lathe(Bk, { { 0.55, 0, true }, { 0.85, 0, true }, { 0.85, 0.4, true }, { 0.55, 0.4, true } }, V(bb[1], -2.95, bb[3]), V(0, -1, 0), 20)
+        -- the name along its outer face, behind the dome and under the screws
+        G.parts.decalPatch(M, "frame", 12, 2, function(u, v)
+            local x = rear[1] + 1.6 + (bb[1] - 4.6 - rear[1] - 1.6) * u
+            local lo, hi = span(x)
+            return V(x, -2.95, (lo + hi) * 0.5 - 0.15 + (v - 0.5) * 2.4)
+        end, V(0, -1, 0), { 0, 0.5, 1, 1 })
         -- its fixing screws
         for _, q in ipairs({ { -3.0, 2.8 }, { -12, 1.45 }, { -20, 0.6 } }) do
             local x = bb[1] + q[1]

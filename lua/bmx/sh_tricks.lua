@@ -16,6 +16,18 @@
             onTick   = function(ent, st, inp, dt)   optional: runs every
                                             substep while canStart says yes
             kind     = "spin" | "part" | "pose" | "ground" | "grind" | "custom"
+
+            -- For showing it, never for scoring it:
+            families = { "board" },         optional: the vehicle families the guide
+                                            lists it for (def.family). Without it, every
+                                            vehicle whose `tricks` allow it
+            fits     = function(def)        optional: false = not on this vehicle (the
+                                            fixie's two, a stoppie with no front brake)
+            inputs   = { board = "..." }    optional: the keys on another family, where
+                                            they are not `input`
+            look     = "spin" | "flip" | "grind" | "manual" | "grab" | "air"
+                                            optional: the glyph and colour of its chip in
+                                            the trick HUD. Without it, from kind and axis
         }
 
     WHY A REGISTRY. Until now a trick was a row in a table in sv_air.lua, a
@@ -64,6 +76,9 @@ local KINDS = { spin = true, part = true, pose = true, ground = true,
                 grind = true, custom = true }
 local AXES  = { spinPitch = true, spinRoll = true, spinYaw = true }
 local PARTS = { whip = true, bar = true }
+-- What a trick looks like in the HUD (cl_trickhud.lua draws a glyph for each).
+BMX.TrickLooks = { spin = true, flip = true, grind = true, manual = true, grab = true, air = true }
+local LOOK_OF_KIND = { part = "spin", pose = "grab", ground = "manual", grind = "grind", custom = "air" }
 
 local function bad(id, why)
     error("BMX.RegisterTrick(" .. tostring(id) .. "): " .. why, 3)
@@ -124,10 +139,27 @@ function BMX.RegisterTrick(t)
         bad(id, "a pose trick needs a pose")
     end
 
+    local families
+    if t.families ~= nil then
+        if type(t.families) ~= "table" or #t.families == 0 then
+            bad(id, "families must be a list of vehicle families when given")
+        end
+        families = {}
+        for i, f in ipairs(t.families) do
+            if type(f) ~= "string" or f == "" then bad(id, "families must hold family ids (strings)") end
+            families[i] = f
+        end
+    end
+    if t.inputs ~= nil and type(t.inputs) ~= "table" then bad(id, "inputs must be a table by family") end
+    if t.fits ~= nil and type(t.fits) ~= "function" then bad(id, "fits must be a function") end
+    if t.look ~= nil and not BMX.TrickLooks[t.look] then bad(id, "unknown look " .. tostring(t.look)) end
+    local look = t.look or LOOK_OF_KIND[kind] or (t.axis == "spinYaw" and "spin" or "flip")
+
     local trick = {
         id = id, name = t.name, input = t.input, points = t.points, kind = kind,
         pose = t.pose, canStart = t.canStart, onTick = t.onTick,
         axis = t.axis, sign = t.sign, part = t.part,
+        families = families, fits = t.fits, look = look, inputs = t.inputs,
     }
     BMX.TrickBy[id] = { file = file, chunk = chunk }
     if old then
@@ -141,6 +173,7 @@ function BMX.RegisterTrick(t)
         BMX.Tricks[id] = trick
         BMX.TrickOrder[#BMX.TrickOrder + 1] = id
     end
+    BMX.TrickLookCache = {}          -- names may have changed (BMX.TrickLookOf)
     -- A trick that still ticks keeps its turn in the tick order.
     local ticking = false
     for i = #BMX.TickList, 1, -1 do
@@ -170,6 +203,60 @@ function BMX.TricksOfKind(kind)
         if t.kind == kind then out[#out + 1] = t end
     end
     return out
+end
+
+--------------------------------------------------------------------------
+-- WHAT A VEHICLE CAN DO, for showing it (the guide, sh_guide.lua). `tricks = "all"` lets
+-- a BMX score anything in the registry, a kickflip included, but no key of a BMX does
+-- one: so on top of what the vehicle allows, the trick's own `families` and `fits` say
+-- where it can be done. Scoring does not ask this; it asks BMX.VehicleAllows.
+--------------------------------------------------------------------------
+function BMX.TrickFits(def, trick)
+    if not BMX.VehicleAllows(def, trick.id) then return false end
+    if not def then return true end
+    if trick.families then
+        local fam, hit = def.family or "bike", false
+        for _, f in ipairs(trick.families) do if f == fam then hit = true end end
+        if not hit then return false end
+    end
+    return not trick.fits or trick.fits(def) ~= false
+end
+
+-- The keys that do it on this vehicle.
+function BMX.TrickInputFor(def, trick)
+    return trick.inputs and trick.inputs[def and def.family or "bike"] or trick.input
+end
+
+function BMX.TricksFor(def)
+    local out = {}
+    for _, id in ipairs(BMX.TrickOrder) do
+        local t = BMX.Tricks[id]
+        if BMX.TrickFits(def, t) then out[#out + 1] = t end
+    end
+    return out
+end
+
+-- THE LOOK OF A TRICK BY ITS NAME AS THE WIRE SAYS IT. The callout and the combo carry
+-- names, and a name is more than a registered one: "2x Backflip", "Switch Kickflip",
+-- "Backflip Superman", "Tailwhip to Barspin". The first registered name in it says which
+-- kind of trick it is (the longest, where two begin at one place); none is "air" (Air
+-- Time). Remembered per name, so a name costs its search once.
+BMX.TrickLookCache = {}
+function BMX.TrickLookOf(name)
+    name = tostring(name or "")
+    local known = BMX.TrickLookCache[name]
+    if known then return known end
+    local s = name:gsub("^%d+x ", "")
+    -- How it was ridden is not the trick, unless it is all there is ("Fakie").
+    s = s:match("^Switch (.+)$") or s:match("^Fakie (.+)$") or s
+    local look, at, len = "air", math.huge, 0
+    for _, id in ipairs(BMX.TrickOrder) do
+        local t = BMX.Tricks[id]
+        local i = s:find(t.name, 1, true)
+        if i and (i < at or (i == at and #t.name > len)) then look, at, len = t.look, i, #t.name end
+    end
+    BMX.TrickLookCache[name] = look
+    return look
 end
 
 -- The pose trick for a pose name, or nil.
@@ -256,7 +343,9 @@ BMX.RegisterTrick{ id = "frontflip",   name = "Frontflip",   kind = "spin", axis
 BMX.RegisterTrick{ id = "barrel_roll", name = "Barrel Roll", kind = "spin", axis = "spinRoll",  sign =  0,
     points = 400, input = "A / D in the air (hold)" }
 BMX.RegisterTrick{ id = "spin360",     name = "360",         kind = "spin", axis = "spinYaw",   sign =  0,
-    points = 250, input = "RMB + A / D in the air (hold)" }
+    points = 250, input = "RMB + A / D in the air (hold)",
+    inputs = { board = "CTRL + A / D in the air, held for a whole turn",
+               skates = "turn the mouse (or hold A / D) in the air, a whole turn" } }
 
 -- Frame and bar spins (G03). Rate, snap-back and landing rules are the
 -- config's (Tricks.whipRate ... partMaxOut) and are applied in sv_tricks.lua.
@@ -270,14 +359,18 @@ BMX.RegisterTrick{ id = "barspin",  name = "Barspin",  kind = "part", part = "ba
 local function inAir(st) return st.airMode and true or false end
 local function inAirOrManual(st) return (st.airMode or st.manual) and true or false end
 
-local function pose(id, name, per, input, pname, canStart)
+-- A motorcycle's Alt + S and Alt + A / D are its own two poses (BMX.DecodePose), so
+-- these three cannot be asked for on one.
+local function notMoto(def) return def.family ~= "moto" end
+
+local function pose(id, name, per, input, pname, canStart, fits)
     BMX.RegisterTrick{ id = id, name = name, kind = "pose", pose = pname or id,
-        points = per, input = input, canStart = canStart or inAir }
+        points = per, input = input, canStart = canStart or inAir, fits = fits }
 end
 pose("nohander",  "No-Hander",  8,  "Alt + W in the air")
-pose("nofooter",  "No-Footer",  8,  "Alt + S in the air")
-pose("cancan_l",  "Can-Can",    10, "Alt + A in the air (left leg)")
-pose("cancan_r",  "Can-Can",    10, "Alt + D in the air (right leg)")
+pose("nofooter",  "No-Footer",  8,  "Alt + S in the air", nil, nil, notMoto)
+pose("cancan_l",  "Can-Can",    10, "Alt + A in the air (left leg)", nil, nil, notMoto)
+pose("cancan_r",  "Can-Can",    10, "Alt + D in the air (right leg)", nil, nil, notMoto)
 pose("superman",  "Superman",   15, "Alt + W + S in the air")
 pose("nothing",   "Nothing",    30, "Alt + SPACE in the air (no hands, no feet)")
 pose("xup",       "X-Up",       10, "RMB + W in the air; Alt + RMB + W in a manual", nil, inAirOrManual)
@@ -288,18 +381,25 @@ pose("tabletop",  "Tabletop",   14, "Alt + RMB in the air")
 -- BMX.ScoreAir pays them on landing, from the config's Air.vert* / Air.spine*.
 -- Registered so the trick list shows them and a vehicle's `tricks` can name them.
 local AIR = BMX.Config.Air
-BMX.RegisterTrick{ id = "air180", name = "Air 180", kind = "custom", points = AIR.vertBase,
+BMX.RegisterTrick{ id = "air180", name = "Air 180", kind = "custom", look = "spin", points = AIR.vertBase,
     input = "A / D off a vert ramp (no RMB): turns you round to ride back down; higher is worth more" }
 BMX.RegisterTrick{ id = "spine_transfer", name = "Spine Transfer", kind = "custom", points = AIR.spinePoints,
     input = "W (a fresh press) over the coping of a back-to-back ramp" }
 
 -- Ground tricks and grinds: names for the scoring; the config pays.
+-- Two of them are done on the front brake, which a fixie's and a city bike's map has not.
+local function frontBrake(def)
+    local map = BMX.InputMaps and BMX.InputMaps[def.input or "bike"]
+    local a = map and map.actions.brakeFront
+    for _, c in ipairs(a and a.ctx or {}) do if c == "ground" then return true end end
+    return false
+end
 BMX.RegisterTrick{ id = "wheelie", name = "Wheelie", kind = "ground",
     points = K.wheeliePerSec, input = "RMB (weight back), with W for power" }
 BMX.RegisterTrick{ id = "stoppie", name = "Stoppie", kind = "ground",
-    points = K.stoppiePerSec, input = "LMB (front brake) at speed" }
+    points = K.stoppiePerSec, fits = frontBrake, input = "LMB (front brake) at speed" }
 BMX.RegisterTrick{ id = "nose_manual", name = "Nose Manual", kind = "ground",
-    points = K.noseManualPerSec, input = "lean forward (LMB + CTRL), let go of the brake, W / S trim (bmx_nose_manual)" }
+    points = K.noseManualPerSec, fits = frontBrake, input = "lean forward (LMB + CTRL), let go of the brake, W / S trim (bmx_nose_manual)" }
 BMX.RegisterTrick{ id = "crank_grind", name = "Crank Grind", kind = "grind",
     points = G.pointsPerSec, input = "bunny hop onto a pipe, along it" }
 BMX.RegisterTrick{ id = "peg_grind", name = "Double Peg Grind", kind = "grind",
@@ -310,11 +410,12 @@ BMX.RegisterTrick{ id = "peg_grind", name = "Double Peg Grind", kind = "grind",
 -- fixed gear (canStart), so the overlay lists them and no other bike earns them.
 -- The functions are the server's; the client only ever reads the names.
 local function fixedGear(st) return BMX.Fixie ~= nil and BMX.Fixie.IsFixed(st) end
-BMX.RegisterTrick{ id = "fakie", name = "Fakie", kind = "custom", points = 40,
+local function fixieOnly(def) return def.drive ~= nil and def.drive.kind == "fixed" and def.balance ~= "unicycle" end
+BMX.RegisterTrick{ id = "fakie", name = "Fakie", kind = "custom", points = 40, look = "manual", fits = fixieOnly,
     input = "S at a standstill on a fixie: pedal backwards and roll back (paid per second)",
     canStart = function(st, inp) return fixedGear(st) end,
     onTick = function(ent, st, inp, dt) BMX.Fixie.Tick("fakie", ent, st, inp, dt) end }
-BMX.RegisterTrick{ id = "trackstand", name = "Trackstand", kind = "custom", points = 25,
+BMX.RegisterTrick{ id = "trackstand", name = "Trackstand", kind = "custom", points = 25, look = "manual", fits = fixieOnly,
     input = "A or D held at a standstill on a fixie, nothing else (paid per second)",
     canStart = function(st, inp) return fixedGear(st) end,
     onTick = function(ent, st, inp, dt) BMX.Fixie.Tick("trackstand", ent, st, inp, dt) end }
@@ -323,11 +424,12 @@ BMX.RegisterTrick{ id = "trackstand", name = "Trackstand", kind = "custom", poin
 -- only on a vehicle with the unicycle balance (canStart), like the fixie's. Idle is
 -- rocking in place; the hop is the ordinary hop key, paid when it leaves the ground.
 local function unicycle(st) return BMX.Unicycle ~= nil and BMX.Unicycle.IsUnicycle(st) end
-BMX.RegisterTrick{ id = "uni_idle", name = "Idle", kind = "custom", points = 20,
+local function uniOnly(def) return def.balance == "unicycle" end
+BMX.RegisterTrick{ id = "uni_idle", name = "Idle", kind = "custom", points = 20, look = "manual", fits = uniOnly,
     input = "W and S in turn at a standstill on a unicycle: rock in place (paid per second)",
     canStart = function(st, inp) return unicycle(st) end,
     onTick = function(ent, st, inp, dt) BMX.Unicycle.Tick("idle", ent, st, inp, dt) end }
-BMX.RegisterTrick{ id = "uni_hop", name = "Unicycle Hop", kind = "custom", points = 30,
+BMX.RegisterTrick{ id = "uni_hop", name = "Unicycle Hop", kind = "custom", points = 30, fits = uniOnly,
     input = "SPACE on a unicycle: hop the wheel off the ground",
     canStart = function(st, inp) return unicycle(st) end,
     onTick = function(ent, st, inp, dt) BMX.Unicycle.Tick("hop", ent, st, inp, dt) end }

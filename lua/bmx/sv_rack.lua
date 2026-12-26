@@ -166,7 +166,7 @@ end
 -- is locked, is already racked, or is not a bike of ours.
 function R.CanLoad(rack, bike, ply)
     if not IsValid(rack) or not IsValid(bike) or not bike.IsBMX then return false, "that is not a bike" end
-    if not R.MayHandle(ply, bike) then return false, "that is somebody else's bike" end
+    if not R.MayHandle(ply, bike) then return false, BMX.L("that is somebody else's bike") end
     if bike.BMXRack then return false, "that bike is already on a rack" end
     if IsValid(bike:GetDriver()) then return false, "somebody is riding it" end
     if BMX.Lock and BMX.Lock.Of(bike) then return false, "that bike is locked" end
@@ -208,11 +208,11 @@ end
 -- is set down where it hangs, upright, and runs its own wheels again.
 function R.Release(bike, ply)
     local rack = bike and bike.BMXRack
-    if not rack then return false, "that bike is not on a rack" end
+    if not rack then return false, BMX.L("that bike is not on a rack") end
     -- A racked bike cannot be locked, so the rack is what keeps it: it comes off for
     -- its owner, the rack's owner or an admin (a removed rack lets everything down).
     if not (R.MayHandle(ply, bike) or (IsValid(rack) and R.MayHandle(ply, rack))) then
-        return false, "that is somebody else's bike"
+        return false, BMX.L("that is somebody else's bike")
     end
     if bike.BMXRackWeld and IsValid(bike.BMXRackWeld) then bike.BMXRackWeld:Remove() end
     for _, c in ipairs(bike.BMXRackNoCollide or {}) do
@@ -332,7 +332,7 @@ end
 hook.Add("PlayerSpawnSENT", "BMX.RackEnabled", function(ply, class)
     if class ~= "bmx_bike_rack" then return end
     if not R.AccessoriesEnabled() then
-        if IsValid(ply) then ply:ChatPrint("[BMX] bikes are switched off on this server (bmx_allow_bikes 0).") end
+        if IsValid(ply) then BMX.Tell(ply, "bikes are switched off on this server (bmx_allow_bikes 0).") end
         return false
     end
 end)

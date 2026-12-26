@@ -122,13 +122,13 @@ function W.Equip(ply, id)
     if not mode then return nil, "no mode for " .. tostring(def.balance) end
     if ply.BMXWorn then
         if ply.BMXWorn.id == id then return ply.BMXWorn end
-        return nil, "already wearing " .. ply.BMXWorn.id
+        return nil, BMX.L("already wearing %s", ply.BMXWorn.id)
     end
     if BMX.VehicleEnabled and not BMX.VehicleEnabled(id) then
-        return nil, string.lower(BMX.Families[def.family].category) .. " are switched off on this server (bmx_allow_" ..
-            BMX.Families[def.family].key .. " 0)"
+        return nil, BMX.L("%s are switched off on this server (bmx_allow_%s 0)",
+            BMX.T(string.lower(BMX.Families[def.family].category)), BMX.Families[def.family].key)
     end
-    if ply:InVehicle() then return nil, "get out of the vehicle first" end
+    if ply:InVehicle() then return nil, BMX.L("get out of the vehicle first") end
 
     local st = BMX.NewState(BMX.ConfigFor(def))
     st.def = def
@@ -228,8 +228,8 @@ function W.Give(ply, id, rental)
     if not rental and BMX.AtBikeLimit and BMX.AtBikeLimit(ply) then return false end
     if hook.Run("BMX_CanSpawn", ply, def.id) == false then return false end
     if not BMX.VehicleEnabled(def.id) then
-        ply:ChatPrint("[BMX] " .. string.lower(BMX.Families[def.family].category) ..
-            " are switched off on this server (bmx_allow_" .. BMX.Families[def.family].key .. " 0).")
+        BMX.Tell(ply, "%s are switched off on this server (bmx_allow_%s 0).",
+            BMX.T(string.lower(BMX.Families[def.family].category)), BMX.Families[def.family].key)
         return false
     end
     ply:Give(class)

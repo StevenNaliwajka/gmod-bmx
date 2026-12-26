@@ -96,7 +96,7 @@ T.test("combo: the rider's screen builds the chain, then shows it landed", funct
     cl.texts = {}
     cl.env.hook.Run("HUDPaint")
     local all = table.concat(cl.texts, " | ")
-    T.ok(all:find("Backflip + Crank Grind", 1, true), "the chain: " .. all)
+    T.ok(all:find("Backflip | Crank Grind", 1, true), "the chain, a chip each: " .. all)
     T.ok(all:find("x2", 1, true), "the multiplier: " .. all)
     sv:run(1.2)
     cl:deliver(lastCombo(sv))
@@ -269,7 +269,7 @@ T.test("combo variety: the rider's screen shows the chain's value and the multip
     cl.texts = {}
     cl.env.hook.Run("HUDPaint")
     local all = table.concat(cl.texts, " | ")
-    T.ok(all:find("1,250  x4", 1, true), "value x multiplier: " .. all)
+    T.ok(all:find("1,250", 1, true) and all:find("x4", 1, true), "value x multiplier: " .. all)
     sv:run(1.2)
     cl:deliver(lastCombo(sv))
     cl.texts = {}

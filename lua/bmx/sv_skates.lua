@@ -53,7 +53,7 @@ end
 function S.Equip(ply)
     local w, why = W.Equip(ply, S.ID)
     if not w and why and IsValid(ply) and not ply.BMXWorn then
-        ply:ChatPrint("[BMX] " .. tostring(why))
+        BMX.Tell(ply, tostring(why))
     end
     return w
 end
@@ -89,6 +89,7 @@ local function sync(ply, w)
     if ply:GetNWInt("BMXSkateFoot", 1) ~= foot then ply:SetNWInt("BMXSkateFoot", foot) end
     local flags = (st.grounded and S.Flag.ground or 0) + (sk.braking and S.Flag.brake or 0)
         + (st.grind and S.Flag.grind or 0) + (w.input.crouch and S.Flag.crouch or 0)
+        + (st.grounded and w.input.brake and w.input.brakeMode == "heel" and S.Flag.heel or 0)
     if ply:GetNWInt("BMXSkateFlags", 0) ~= flags then ply:SetNWInt("BMXSkateFlags", flags) end
     local gid = st.grind and (st.grind.moveIndex or 1) or 0
     if ply:GetNWInt("BMXSkateGrind", 0) ~= gid then ply:SetNWInt("BMXSkateGrind", gid) end
@@ -102,6 +103,14 @@ local function sync(ply, w)
     if abs(was.x - sx) > 1e-3 or abs(was.y - sy) > 1e-3 then ply:SetNWVector("BMXSkateSide", Vector(sx, sy, 0)) end
 end
 
+-- A one-shot everybody hears, the skater too. Their client predicts this movement, so for
+-- as long as it runs the engine keeps back from them any sound made in it, taking it that
+-- their own client has played it already; and theirs plays none (cl_skates.lua).
+local function sound(ply, key, vol, lo, hi)
+    if SuppressHostEvents then SuppressHostEvents(NULL) end
+    ply:EmitSound(BMX.SoundFile(key), BMX.Sounds[key].level, math.random(lo, hi), vol)
+end
+
 --------------------------------------------------------------------------
 -- THE BAIL: the combo is lost, whatever the air would have paid is not paid, and the
 -- skater comes off the way a rider does (RagMod, a ragdoll tumble, or a shove). The
@@ -112,6 +121,11 @@ function S.Bail(ply, w, reason, severity, vel)
     severity = BMX.Clamp(severity or 0.5, 0, 1)
     if BMX.ComboEnd then BMX.ComboEnd(w.proxy, false) end
     hook.Run("BMX_WornBailed", ply, w.id, reason, severity)
+    if BMX.SoundsOn() then
+        local key = BMX.CrashSoundKey(w.def)
+        sound(ply, key, BMX.Sounds[key].vol, 94, 106)
+    end
+    BMX.Effects.At(BMX.Effects.CRASH, ply:GetPos(), ply, severity)
     local CR = BMX.ConfigFor(w.def).Crash
     local throw = (vel or ply:GetVelocity()) + Vector(0, 0, CR.ejectLift * severity)
     local dmg = math.floor(severity * throw:Length() * CR.damageScale)
@@ -315,6 +329,10 @@ function Mode.Setup(ply, w, mv, dt)
     -- THE LANDING: judged on the velocity it arrived with, scored on the air it had.
     if grounded and not wasGrounded and (w.airT or 0) > 0.15 then
         local lv = Vector(vel.x, vel.y, w.lastVz or 0)
+        -- Heard before it is judged, by the same fall as a vehicle's landing.
+        local key, vol = BMX.LandingSound(w.def, -lv.z)
+        if key and BMX.SoundsOn() then sound(ply, key, vol, 94, 106) end
+        BMX.Effects.At(BMX.Effects.LAND, ply:GetPos(), ply, -lv.z)
         local reason, severity = S.JudgeLanding(lv, sk.heading)
         local tricks = S.ScoreAir(sk, w.airT)
         if reason then
@@ -330,9 +348,8 @@ function Mode.Setup(ply, w, mv, dt)
     -- THE STEP.
     local res = S.Apply(ply, w, mv, dt, vel, grounded, cast)
     st.speed, st.fwdSpeed = res.speed, res.vx * cos(sk.heading) + res.vy * sin(sk.heading)
-    if res.kicked and BMX.SoundsOn() and BMX.Sounds.board_push then
-        local snd = BMX.Sounds.board_push
-        ply:EmitSound(BMX.SoundFile("board_push"), snd.level, math.random(110, 130), snd.vol * 0.7)
+    if res.kicked and BMX.SoundsOn() then
+        sound(ply, "board_push", BMX.Sounds.board_push.vol * 0.7, 110, 130)
     end
     sync(ply, w)
     if BMX.ComboThink then BMX.ComboThink(w.proxy, st) end
@@ -354,6 +371,9 @@ function Mode.Pause(ply, w)
     end
     w.airT, w.sk.spin = 0, 0
     st.airMode, st.airSince = false, 0
+    -- Not on the ground either, nor braking: the wheels were heard rolling (and the brake
+    -- scuffing) for as long as the noclip lasted. Resume reads the ground again.
+    st.grounded, w.sk.braking = false, false
     -- And say so: the networked grind stayed on, so everyone else saw sparks and the
     -- grind's pose for the whole noclip.
     sync(ply, w)

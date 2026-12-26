@@ -22,12 +22,16 @@
 
     Commands: bmx_reset_client puts every Rider setting back; bmx_reset_server
     asks the server to put every Server setting back (same permission check).
+
+    THE ROWS ARE ENGLISH and are translated here, as they go into the controls
+    (BMX.L, sh_lang.lua); a page is built again after the language changed.
 ----------------------------------------------------------------------------]]
 
 BMX = BMX or {}
 BMX.Options = BMX.Options or {}
 local O = BMX.Options
 local S = BMX.Settings
+local L = BMX.L
 
 local SEND_DELAY = 0.35     -- s a control must be still before it is sent
 
@@ -78,6 +82,10 @@ concommand.Add("bmx_reset_server", function() O.Send(S.OP_RESET_ALL, "", "") end
 -- The panels
 --------------------------------------------------------------------------
 
+-- What a choice is called in its list: the name its row gives it, else the value itself,
+-- which is the word the help text and the console use.
+function O.ChoiceName(row, value) return L(row.names and row.names[value] or value) end
+
 -- One control for one row, inside a holder with a reset button on its right.
 -- Returns the holder. `locked` greys it out.
 local function addRow(panel, row, locked)
@@ -97,14 +105,14 @@ local function addRow(panel, row, locked)
 
     if row.kind == "bool" then
         ctrl = vgui.Create("DCheckBoxLabel", holder)
-        ctrl:SetText(row.label)
+        ctrl:SetText(L(row.label))
         ctrl:SetTextColor(Color(40, 40, 40))
         ctrl:SetValue(current and 1 or 0)
         ctrl.OnChange = function(_, v) queue(v) end
         ctrl:SetTall(20)
     elseif row.kind == "int" or row.kind == "float" then
         ctrl = vgui.Create("DNumSlider", holder)
-        ctrl:SetText(row.label)
+        ctrl:SetText(L(row.label))
         ctrl:SetMin(row.min)
         ctrl:SetMax(row.max)
         ctrl:SetDecimals(row.kind == "int" and 0 or (row.decimals or 2))
@@ -113,7 +121,7 @@ local function addRow(panel, row, locked)
         ctrl.OnValueChanged = function(_, v) queue(v) end
     elseif row.kind == "choice" then
         ctrl = vgui.Create("DComboBox", holder)
-        for _, c in ipairs(row.choices) do ctrl:AddChoice(c, c, c == current) end
+        for _, c in ipairs(row.choices) do ctrl:AddChoice(O.ChoiceName(row, c), c, c == current) end
         ctrl.OnSelect = function(_, _, _, data) queue(data) end
     else
         ctrl = vgui.Create("DTextEntry", holder)
@@ -122,15 +130,15 @@ local function addRow(panel, row, locked)
     end
     filling = false
 
-    ctrl:SetTooltip(row.help)
+    ctrl:SetTooltip(L(row.help))
     ctrl:Dock(FILL)
 
     local reset = vgui.Create("DButton", holder)
-    reset:SetText("Reset")
+    reset:SetText(L("Reset"))
     reset:SetWide(48)
     reset:Dock(RIGHT)
-    reset:SetTooltip("Put \"" .. row.label .. "\" back to its default (" ..
-        S.ToConVar(row, row.default) .. ").")
+    reset:SetTooltip(L("Put \"%s\" back to its default (%s).", BMX.T(row.label),
+        row.kind == "choice" and O.ChoiceName(row, row.default) or S.ToConVar(row, row.default)))
     reset.DoClick = function()
         O.Reset(row)
         -- Show it at once. A server row is confirmed by the replicated convar
@@ -138,7 +146,10 @@ local function addRow(panel, row, locked)
         filling = true
         if row.kind == "bool" then ctrl:SetValue(row.default and 1 or 0)
         elseif row.kind == "int" or row.kind == "float" then ctrl:SetValue(row.default)
-        elseif row.kind == "choice" then ctrl:ChooseOption(row.default)
+        elseif row.kind == "choice" then 
+            for i, c in ipairs(row.choices) do
+                if c == row.default then ctrl:ChooseOption(O.ChoiceName(row, c), i) end
+            end
         else ctrl:SetText(tostring(row.default)) end
         filling = false
     end
@@ -150,7 +161,7 @@ local function addRow(panel, row, locked)
 
     panel:AddItem(holder)
     -- The help under the control, so nobody has to find the tooltip.
-    panel:ControlHelp(row.help)
+    panel:ControlHelp(L(row.help))
     return holder
 end
 
@@ -162,9 +173,8 @@ function O.Build(panel, scope)
     if scope == "server" then
         locked = not BMX.Can(LocalPlayer(), S.PRIV)
         if locked then
-            panel:Help("You do not have permission to change these. You can see what " ..
-                "the server is using, but only an admin with \"" .. S.PRIV ..
-                "\" can change it.")
+            panel:Help(L("You do not have permission to change these. You can see what " ..
+                "the server is using, but only an admin with \"%s\" can change it.", S.PRIV))
         end
     end
 
@@ -186,20 +196,24 @@ function O.Build(panel, scope)
     for _, cat in ipairs(order) do
         local rows = S.Rows(scope, cat.id)
         if #rows > 0 then
-            local head = panel:Help(cat.label)
+            local head = panel:Help(L(cat.label))
             head:SetFont("DermaDefaultBold")
             for _, row in ipairs(rows) do addRow(panel, row, locked) end
         end
     end
 
-    local all = panel:Button("Reset every setting on this page to its default",
+    local all = panel:Button(L("Reset every setting on this page to its default"),
         scope == "client" and "bmx_reset_client" or "bmx_reset_server")
     if locked then all:SetEnabled(false) end
 end
 
+-- The list of pages is made once a session, so its names are phrases the engine looks up.
+BMX.LangPhrase("bmx.options.rider", "Rider")
+BMX.LangPhrase("bmx.options.server", "Server")
+
 hook.Add("PopulateToolMenu", "BMX.Options", function()
-    spawnmenu.AddToolMenuOption("Options", "BMX", "bmx_options_rider", "Rider", "", "",
-        function(panel) O.Build(panel, "client") end)
-    spawnmenu.AddToolMenuOption("Options", "BMX", "bmx_options_server", "Server", "", "",
-        function(panel) O.Build(panel, "server") end)
+    spawnmenu.AddToolMenuOption("Options", "BMX", "bmx_options_rider", "#bmx.options.rider", "", "",
+        function(panel) BMX.LangPanel(panel, function(p) O.Build(p, "client") end) end)
+    spawnmenu.AddToolMenuOption("Options", "BMX", "bmx_options_server", "#bmx.options.server", "", "",
+        function(panel) BMX.LangPanel(panel, function(p) O.Build(p, "server") end) end)
 end)

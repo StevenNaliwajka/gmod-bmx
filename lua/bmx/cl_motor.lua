@@ -9,7 +9,8 @@
     THE SOUNDS are the addon's own loops (sh_sound.lua, tools/sound/make_sounds.py):
     a channel per vehicle whose PITCH follows the networked rpm and whose volume
     follows how hard it is working. An engine's file was made at a known rpm, so
-    its pitch is the rpm over that: the note IS the firing rate.
+    its pitch is the rpm over that: the note IS the firing rate. And a one-shot for
+    an engine started, and one for it stopped.
 ----------------------------------------------------------------------------]]
 
 BMX = BMX or {}
@@ -31,20 +32,20 @@ function BMX.MotorHudInfo(bike)
     local d = def.drive
     local out = {}
     if M.IsAssist(bike) then
-        out.assist = string.format("assist %d/%d", M.Level(bike), M.MAX_LEVEL)
+        out.assist = BMX.L("assist %d/%d", M.Level(bike), M.MAX_LEVEL)
     end
     if M.HasBattery(bike) then
         local b = bike:GetBattery()
         if b < 0 then
-            out.battery, out.batteryLabel = nil, "battery inf"
+            out.battery, out.batteryLabel = nil, BMX.L("battery inf")
         else
             out.battery = math.Clamp(b, 0, 1)
-            out.batteryLabel = string.format("battery %d%%", math.floor(out.battery * 100 + 0.5))
+            out.batteryLabel = BMX.L("battery %d%%", math.floor(out.battery * 100 + 0.5))
         end
     end
     if M.IsEngine(bike) then
         out.rpm = math.Clamp(bike:GetRpm() / d.redline, 0, 1)
-        out.rpmLabel = string.format("%.0f rpm", bike:GetRpm())
+        out.rpmLabel = BMX.L("%.0f rpm", bike:GetRpm())
         out.gear = BMX.Gears.Label(bike)
         out.clutch = bike:GetClutch() > 0.5
     end
@@ -186,7 +187,8 @@ function BMX.MotorSoundKey(def)
     return d.kind == "engine" and "engine" or "motor"
 end
 
-for _, k in ipairs({ "motor", "engine", "engine2t" }) do
+for _, k in ipairs({ "motor", "engine", "engine2t", "engine_start", "engine_stop",
+        "engine2t_start", "engine2t_stop" }) do
     if BMX.Sounds[k] then util.PrecacheSound(BMX.Sounds[k].path) end
 end
 
@@ -196,13 +198,42 @@ local function stopState(state)
     if state.patch then state.patch:Stop() end
 end
 
+-- AN ENGINE STARTED OR STOPPED, from networked state changing: the moped when its rpm
+-- leaves zero (its pedals have started it) and when it goes back, the dirt bike when
+-- somebody gets on or off. The first look at one only records it: a motorbike that comes
+-- into view already running is not heard being started. A start holds the loop back
+-- until the engine catches in the file; not more than one of either every 0.6 s, or a
+-- rider jumping on and off is a machine gun.
+local CHANGE_EVERY = 0.6
+local function engineEvents(ent, state, def, key, rpm)
+    local running = IsValid(ent:GetDriver()) and (rpm > 0 or not def.drive.pedalStart)
+    local was = state.running
+    state.running = running
+    if was == nil or was == running then return end
+    state.catchAt = nil
+    -- Off again while it was still being kicked over: the rest of that is not heard.
+    if not running and state.startPath then
+        ent:StopSound(state.startPath)
+        state.startPath = nil
+    end
+    local now = CurTime()
+    local S = BMX.Sounds[key .. (running and "_start" or "_stop")]
+    if not S or now < (state.changeAt or 0) then return end
+    state.changeAt = now + CHANGE_EVERY
+    local v = BMX.SoundsOn() and S.vol * BMX.VolRide() or 0
+    if v <= 0 then return end
+    ent:EmitSound(S.path, S.level, math.random(96, 104), v)
+    if running then state.catchAt, state.startPath = now + (S.catch or 0), S.path end
+end
+
 local function updateSound(ent, state)
     local def = ent:Bike()
     local key = BMX.MotorSoundKey(def)
     local S = BMX.Sounds[key]
+    local rpm = ent:GetRpm()
+    if M.IsEngine(ent) then engineEvents(ent, state, def, key, rpm) end
     if not BMX.SoundsOn() then stopState(state) return end
     local vRide = BMX.VolRide()
-    local rpm = ent:GetRpm()
     local pitch, vol = BMX.MotorSoundParams(key, rpm, topRpm(def))
     -- An idling engine is audible; the whine is not until it spins. But a moped's
     -- engine is OFF until the pedals start it (sv_motor.lua networks 0 rpm until
@@ -211,6 +242,9 @@ local function updateSound(ent, state)
         pitch, vol = BMX.MotorSoundParams(key, math.max(rpm, def.drive.idle), def.drive.redline)
     end
     vol = vol * vRide
+    if state.catchAt then
+        if CurTime() < state.catchAt then vol = 0 else state.catchAt = nil end
+    end
     local patch = state.patch
     if not patch then
         patch = CreateSound(ent, S.path)
@@ -231,8 +265,13 @@ hook.Add("Think", "BMX.MotorSound", function()
     end
     for _, ent in ipairs(BMX.FrameVehicles()) do
         if ent.IsBMX and ent.Bike and M.IsMotor(ent) then
-            live[ent] = live[ent] or {}
-            updateSound(ent, live[ent])
+            -- Dormant, its rpm is stale: silent, and a first look when it is back.
+            if ent.IsDormant and ent:IsDormant() then
+                if live[ent] then stopState(live[ent]) live[ent] = nil end
+            else
+                live[ent] = live[ent] or {}
+                updateSound(ent, live[ent])
+            end
         end
     end
 end)

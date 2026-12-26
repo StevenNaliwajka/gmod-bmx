@@ -116,6 +116,11 @@ def check(item):
     for g in item["gallery"]:
         if os.path.getsize(g) >= MAX_PREVIEW:
             probs.append("gallery %s is 1 MB or more" % os.path.basename(g))
+    pend = subprocess.run(["git", "-C", item["repo"], "show", "%s:tools/icons/pending.txt" % item["sha"]],
+                          capture_output=True, text=True).stdout
+    pend = [l.strip() for l in pend.splitlines() if l.strip() and not l.startswith("#")]
+    if pend:
+        probs.append("%d spawn-menu pictures not shot in game yet (tools/icons/pending.txt): %s" % (len(pend), ", ".join(pend[:5])))
     if len(item["meta"]["description"]) > 8000:
         probs.append("description over 8000 characters")
     if len(item["meta"]["title"]) > 128:

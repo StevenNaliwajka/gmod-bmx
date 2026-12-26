@@ -25,6 +25,12 @@ echo "▶ offline suite"
 # every branch before the headless stage borrows the real one.
 ./tools/run-tests.sh
 
+echo "▶ the CI file's job sizes"
+./tools/test-ci-config.sh
+
+echo "▶ the suite in shards runs what one process runs"
+./tools/test-run-tests-shards.sh
+
 echo "▶ workshop kit"
 # The upload scripts, driven against a fake gmpublish: the real one only ever
 # runs on the publisher's PC, at the moment an update reaches subscribers.

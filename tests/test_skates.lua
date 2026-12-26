@@ -593,6 +593,37 @@ T.test("skates setup: W through the real hooks strides the player up to speed, w
     T.ok(sv.errors and #sv.errors == 0, "no errors: " .. table.concat(sv.errors, " | "))
 end)
 
+-- The skates' share of the server budgets in tests/test_perf.lua: Lua instructions, which do not
+-- depend on the box. Theirs run in the player's own movement hooks, not in an entity's.
+T.test("skates setup: what a second of skating costs the server in Lua", function()
+    local function cost(sv, ply, mv, gz, secs)
+        if rawget(_G, "jit") then jit.off() jit.flush() end
+        local k = 0
+        debug.sethook(function() k = k + 1 end, "", 1000)
+        for _ = 1, math.floor(66 * secs) do tick(sv, ply, mv, gz) end
+        debug.sethook()
+        if rawget(_G, "jit") then jit.on() end
+        return k / secs
+    end
+    local sv, ply, mv, w, gz = skater()
+    keys(w, {})
+    for _ = 1, 33 do tick(sv, ply, mv, gz) end
+    local still = cost(sv, ply, mv, gz, 1)
+    keys(w, { fwd = 1, w = true })
+    for _ = 1, 66 do tick(sv, ply, mv, gz) end
+    local riding = cost(sv, ply, mv, gz, 1)
+    mv.origin = mv.origin + sv.env.Vector(0, 0, 400)
+    tick(sv, ply, mv, gz)
+    local air = cost(sv, ply, mv, gz, 0.3)
+    T.ok(not w.st.grounded, "measured in the air")
+    -- (measured 2026-12-25, thousands a second; the budget is half as much again)
+    if os.getenv("BMX_COST") then print(string.format("    skates: %d, %d, %d", still, riding, air)) end
+    T.between(still, 1, 442 * 1.5, "standing still")
+    T.between(riding, 1, 448 * 1.5, "skating")
+    T.between(air, 1, 350 * 1.5, "in the air")
+    T.eq(#sv.errors, 0, table.concat(sv.errors, " | "))
+end)
+
 T.test("skates setup: the velocity it wrote is kept unless the engine's came back clearly slower (a wall)", function()
     local sv, ply, mv, w, gz = skater()
     keys(w, { fwd = 1, w = true })
@@ -1137,6 +1168,221 @@ T.test("skates client: the sparks come off both boots while a grind is networked
     E.hook.Run("Think")
     for _, em in ipairs(made) do T.ok(em.finished, "finished once they are gone") end
     E.ParticleEmitter = pe
+end)
+
+--------------------------------------------------------------------------
+-- WHAT A SKATER SOUNDS LIKE. The wheels, the brake and the grind are loops on every client;
+-- the landing and the bail are the server's. Only the push used to be heard.
+--------------------------------------------------------------------------
+
+local function names(sv, pat)
+    local out = {}
+    for _, s in ipairs(sv.sounds) do if s.name:find(pat) then out[#out + 1] = s end end
+    return out
+end
+
+T.test("skates sounds: how loud the roll, the brake and the grind are, from the speed and the flags", function()
+    local _, _, E = cscene()
+    local S = E.BMX.Skates
+    local G = S.Flag
+    local r1, b1, g1 = S.LoopVolumes(60, G.ground)
+    local r2 = S.LoopVolumes(300, G.ground)
+    T.ok(r1 > 0 and r1 < 0.5 and b1 == 0 and g1 == 0, "a slow roll: " .. r1)
+    T.eq(r2, 1, "full at speed")
+    T.eq((S.LoopVolumes(5, G.ground)), 0, "standing about is silent")
+    T.eq((S.LoopVolumes(300, 0)), 0, "so is the air")
+    local _, tstop = S.LoopVolumes(300, G.ground + G.brake)
+    local _, heel = S.LoopVolumes(300, G.ground + G.heel)
+    local _, slow = S.LoopVolumes(30, G.ground + G.brake)
+    T.ok(tstop > heel and heel > 0, "a T-stop scuffs more than a heel pad")
+    T.ok(slow > 0 and slow < tstop, "and dies away with the speed")
+    local r, b, g = S.LoopVolumes(300, G.ground + G.grind + G.brake)
+    T.ok(r == 0 and b == 0 and g == 1, "on a rail only the grind: the wheels hang clear")
+end)
+
+T.test("skates sounds: your own wheels, at your own ears, are turned down beside somebody else's", function()
+    local cl, me, E = cscene()
+    local S = E.BMX.Skates
+    local other = cl:player("Other")
+    for _, p in ipairs({ me, other }) do
+        p._vel = E.Vector(300, 0, 0)
+        p:SetNWString("BMXWorn", "skates")
+        p:SetNWInt("BMXSkateFlags", S.Flag.ground)
+    end
+    cl:run(0.4)
+    local vol = {}
+    for _, p in ipairs(cl.patches) do
+        if p.path == E.BMX.Sounds.roll_wheel.path and p.playing then vol[p.ent] = p.vol end
+    end
+    T.ok(vol[me] and vol[other] and vol[me] > 0.1, "both are heard")
+    T.ok(math.abs(vol[me] - vol[other] * S.OWN_VOLUME) < 0.02,
+        string.format("mine %.2f, theirs %.2f", vol[me] or 0, vol[other] or 0))
+end)
+
+T.test("skates sounds: everyone's wheels roll on the ground, stop in the air, and grind on what they grind", function()
+    local cl, me, E = cscene()
+    local G = E.BMX.Skates.Flag
+    local other = cl:player("Other")
+    other._pos = E.Vector(300, 0, cl.world.groundZ)
+    other._vel = E.Vector(300, 0, 0)
+    local function vol(key)
+        local v = 0
+        for _, p in ipairs(cl.patches) do
+            if p.ent == other and p.path == E.BMX.Sounds[key].path and p.playing then v = math.max(v, p.vol) end
+        end
+        return v
+    end
+    cl:run(0.2)
+    T.eq(#cl.patches, 0, "somebody on foot makes no channel at all")
+    other:SetNWString("BMXWorn", "skates")
+    other:SetNWInt("BMXSkateFlags", G.ground)
+    cl:run(0.2)
+    T.ok(vol("roll_wheel") > 0.2, "rolling: " .. vol("roll_wheel"))
+    T.eq(vol("skid") + vol("grind") + vol("grind_ledge"), 0, "and nothing else")
+    other:SetNWInt("BMXSkateFlags", G.ground + G.brake)
+    cl:run(0.2)
+    T.ok(vol("skid") > 0.1, "a T-stop scuffs")
+    other:SetNWInt("BMXSkateFlags", 0)
+    cl:run(0.5)
+    T.eq(vol("roll_wheel") + vol("skid"), 0, "in the air it is quiet")
+    -- A kerb, then a steel rail.
+    other:SetNWInt("BMXSkateFlags", G.ground + G.grind)
+    cl:run(0.2)
+    T.ok(vol("grind_ledge") > 0.1 and vol("grind") == 0, "on concrete")
+    T.eq(vol("roll_wheel"), 0, "the wheels off the ground")
+    other:SetNWInt("BMXSkateFlags", 0)
+    cl:run(0.3)
+    T.eq(vol("grind_ledge"), 0, "the end of the grind is the end of it")
+    cl.world.groundMat = E.MAT_METAL
+    other:SetNWInt("BMXSkateFlags", G.ground + G.grind)
+    cl:run(0.2)
+    T.ok(vol("grind") > 0.1 and vol("grind_ledge") == 0, "on steel")
+    T.eq(#cl.errors, 0, "no errors: " .. table.concat(cl.errors, " | "))
+end)
+
+T.test("skates sounds: the loops stop with the skates off, dead, gone, out of sight, or muted", function()
+    local cl, me, E = cscene()
+    local G = E.BMX.Skates.Flag
+    local function playing(who)
+        for _, p in ipairs(cl.patches) do if p.ent == who and p.playing then return true end end
+        return false
+    end
+    local function skating(who)
+        who._vel = E.Vector(300, 0, 0)
+        who:SetNWString("BMXWorn", "skates")
+        who:SetNWInt("BMXSkateFlags", G.ground)
+        cl:run(0.2)
+        T.ok(playing(who), "skating")
+    end
+    skating(me)
+    me:SetNWString("BMXWorn", "")
+    cl:run(0.05)
+    T.ok(not playing(me), "holstered")
+    skating(me)
+    local alive = me.Alive
+    me.Alive = function() return false end
+    cl:run(0.05)
+    T.ok(not playing(me), "dead")
+    me.Alive = alive
+    skating(me)
+    me.IsDormant = function() return true end
+    cl:run(0.05)
+    T.ok(not playing(me), "out of sight")
+    me.IsDormant = nil
+    skating(me)
+    E.GetConVar("bmx_vol_ride"):SetString("0")
+    cl:run(0.05)
+    T.ok(not playing(me), "bmx_vol_ride 0")
+    E.GetConVar("bmx_vol_ride"):SetString("1")
+    skating(me)
+    cl.world.convars.bmx_sounds:SetString("0")
+    cl:run(0.05)
+    T.ok(not playing(me), "bmx_sounds 0")
+    cl.world.convars.bmx_sounds:SetString("1")
+    local other = cl:player("Leaver")
+    skating(other)
+    other:Remove()
+    cl:run(0.05)
+    T.ok(not playing(other), "left the server")
+end)
+
+T.test("skates sounds: one landing is one sound, louder from higher, and a bail is the crash", function()
+    local function drop(height, on)
+        local sv, ply, mv, w, gz = skater()
+        if on then sv.env.GetConVar("bmx_sounds"):SetString(on) end
+        keys(w, {})
+        for _ = 1, 10 do tick(sv, ply, mv, gz) end
+        sv.sounds = {}
+        mv.origin = sv.env.Vector(0, 0, gz + height)
+        mv.vel = sv.env.Vector(200, 0, 0)
+        w.expect = nil
+        for _ = 1, 66 do tick(sv, ply, mv, gz) end
+        T.eq(#sv.errors, 0, "no errors: " .. table.concat(sv.errors, " | "))
+        return names(sv, "^bmx/land"), names(sv, "^bmx/crash"), sv
+    end
+    local low, bail = drop(40)
+    T.eq(#low, 1, "one landing, one sound")
+    T.ok(low[1] and low[1].name:find("^bmx/land_skate%d%.wav$"), "two boots, not two tyres")
+    T.eq(#bail, 0, "ridden away from")
+    local high = drop(110)
+    T.ok(high[1] and low[1] and high[1].vol > low[1].vol, "a bigger drop is louder")
+    T.eq(#(drop(40, "0")), 0, "bmx_sounds 0")
+
+    local sv, ply, mv, w = skater()
+    sv.sounds = {}
+    sv.env.BMX.Skates.Bail(ply, w, "fall", 0.6, sv.env.Vector(300, 0, -200))
+    T.eq(#names(sv, "^bmx/crash_skates%d%.wav$"), 1, "the bail is heard, once")
+    T.eq(#names(sv, "^bmx/crash"), 1, "and it is not a bicycle's")
+end)
+
+-- The engine keeps a sound made while it runs a player's own command from that player
+-- (their client has predicted it), until SuppressHostEvents( NULL ) says not to.
+T.test("skates sounds: the skater hears their own push, landing and bail", function()
+    local sv, ply, mv, w, gz = skater()
+    local E, host, kept, heard = sv.env, nil, 0, {}
+    E.SuppressHostEvents = function(p) host = E.IsValid(p) and p or nil end
+    local emit = ply.EmitSound
+    ply.EmitSound = function(self, name, ...)
+        if host == ply then kept = kept + 1 else heard[name:match("^bmx/(.-)%d*%.wav$") or name] = true end
+        return emit(self, name, ...)
+    end
+    local function command()
+        host = ply
+        tick(sv, ply, mv, gz)
+        host = nil
+    end
+    keys(w, { fwd = 1, w = true })
+    for _ = 1, 66 do command() end
+    T.ok(heard.board_push, "the push")
+    keys(w, {})
+    mv.origin = E.Vector(mv.origin.x, mv.origin.y, gz + 40)
+    w.expect = nil
+    for _ = 1, 66 do command() end
+    T.ok(heard.land_skate, "the landing")
+    host = ply
+    E.BMX.Skates.Bail(ply, w, "fall", 0.6, E.Vector(300, 0, -200))
+    T.ok(heard.crash_skates, "the bail")
+    T.eq(kept, 0, "and none is kept from them")
+end)
+
+T.test("skates sounds: noclip is not rolling, and a heel brake says so", function()
+    local sv, ply, mv, w, gz = skater()
+    local E = sv.env
+    local G = E.BMX.Skates.Flag
+    keys(w, { fwd = 1, w = true })
+    for _ = 1, 66 * 2 do tick(sv, ply, mv, gz) end
+    keys(w, { brake = true, brakeMode = "heel" })
+    tick(sv, ply, mv, gz)
+    local flags = ply:GetNWInt("BMXSkateFlags", 0)
+    T.eq(E.bit.band(flags, G.heel), G.heel, "the heel pad is networked")
+    T.eq(E.bit.band(flags, G.brake), 0, "and is not the T-stop's pose")
+    ply._moveType = E.MOVETYPE_NOCLIP
+    for _ = 1, 5 do tick(sv, ply, mv, gz) end
+    T.eq(ply:GetNWInt("BMXSkateFlags", 0), 0, "flying: nothing on the ground, nothing braking")
+    ply._moveType = nil
+    keys(w, {})
+    for _ = 1, 5 do tick(sv, ply, mv, gz) end
+    T.eq(E.bit.band(ply:GetNWInt("BMXSkateFlags", 0), G.ground), G.ground, "back on their feet, on the ground")
 end)
 
 --------------------------------------------------------------------------

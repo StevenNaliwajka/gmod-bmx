@@ -19,9 +19,9 @@ local RIDING = { "rest", "parked_on_stand", "fallen_is_picked_up", "accelerate",
                  "wheelie", "stoppie", "air_mode", "crash_ejects", "grind_pipe",
                  "grind_ledge" }
 
-T.test("headless: every riding case also runs on the cruiser and the mini", function()
+T.test("headless: every riding case also runs on the other bikes", function()
     local S = suite()
-    for _, bike in ipairs({ "cruiser", "mini", "road", "fixie", "city" }) do
+    for _, bike in ipairs({ "cruiser", "mini", "road", "fixie", "city", "trail", "dh", "twinlink", "fourbar", "highpivot" }) do
         for _, name in ipairs(RIDING) do
             local v = S.cases[name .. "@" .. bike]
             T.ok(v, name .. "@" .. bike .. " exists")
@@ -113,3 +113,72 @@ T.test("headless: bmx_test takes a prefix with a *, and runs just those", functi
     T.eq(select(2, S2.Run("nothing_like_this_*")), "no such case: nothing_like_this_*", "an empty prefix is refused")
 end)
 
+-- The flat-ground cases need nothing of the engine the plant here does not have, so the
+-- bikes whose cases have not been on a real server yet are put through them now: the real
+-- runner, bot and case bodies. (The cases with a wall, a slope or a rail cannot run here:
+-- their solids are the engine's.) This is what found that the downhill bikes could not
+-- wheelie.
+T.test("headless: the newer bikes pass the flat-ground cases on the offline plant", function()
+    local names = {}
+    for _, bike in ipairs({ "trail", "dh", "twinlink", "fourbar", "highpivot" }) do
+        for _, case in ipairs({ "rest", "lean_steers", "bunny_hop", "wheelie", "stoppie" }) do names[#names + 1] = case .. "@" .. bike end
+        if bike ~= "trail" and bike ~= "dh" then names[#names + 1] = "dh_soaks_drop@" .. bike end
+    end
+    for _, name in ipairs({ "dh_soaks_drop", "dh_lands_drop", "dh_lands_drop@highpivot" }) do names[#names + 1] = name end
+    -- ...and the drop is a test of the suspension: a BMX, which has a BMX's, fails it.
+    local FAILS = { ["dh_soaks_drop@stock"] = "peak compression" }
+    names[#names + 1] = "dh_soaks_drop@stock"
+    for _, name in ipairs(names) do
+        local S, sv = suite()
+        if FAILS[name] then S.Variant("dh_soaks_drop", "stock") end
+        local said, total = {}, nil
+        sv.env.MsgN = function(l)
+            said[#said + 1] = tostring(l)
+            if said[#said]:find("%d+ passed, %d+ failed") then total = said[#said] end
+        end
+        T.ok(S.Run(name), name .. " starts")
+        sv:run(60, function() return total ~= nil end)
+        local all = total and table.concat(said, "\n") or "never finished"
+        if FAILS[name] then
+            T.ok(total and total:find("^0 passed, 1 failed") and all:find(FAILS[name], 1, true), name .. " fails on its suspension: " .. all)
+        else
+            T.ok(total and total:find("^1 passed, 0 failed"), name .. ": " .. all)
+        end
+    end
+end)
+
+-- THE TEST GROUND ENDS, and the plant's does not, which is why only a real server showed it: the
+-- high pivot, slow to get up to speed, reached the edge in its second sweep, runUntil let go of
+-- the lean there, and 44 degrees of a turn were read as a bike that steers badly to the left.
+-- gm_flatgrass has 400 units to the left of the start (+y) and over 1,000 to the right.
+T.test("headless: the turning case stays on the ground there is, and says when a sweep was cut short", function()
+    local function ride(left, right)
+        local S, sv = suite()
+        local env = sv.env
+        local real, from = env.util.TraceLine, nil
+        env.util.TraceLine = function(t)
+            local r = real(t)
+            -- Only the look ahead of the bike: from 32 up to 400 down (Ctx:runUntil).
+            if t.start and t.endpos and math.abs((t.start.z - t.endpos.z) - 432) < 0.01 then
+                from = from or t.start
+                local y = t.start.y - from.y
+                if y > left or y < -right then r.Hit = false end
+            end
+            return r
+        end
+        local said, total = {}, nil
+        env.MsgN = function(l)
+            said[#said + 1] = tostring(l)
+            if said[#said]:find("%d+ passed, %d+ failed") then total = said[#said] end
+        end
+        T.ok(S.Run("lean_steers@highpivot"), "starts")
+        sv:run(90, function() return total ~= nil end)
+        return total or "never finished", table.concat(said, "\n")
+    end
+    local total, all = ride(300, 1000)
+    T.ok(total:find("^1 passed, 0 failed"), "it turns both ways without the ground to the left: " .. all)
+    total, all = ride(1000, 300)
+    T.ok(total:find("^0 passed, 1 failed"), "300 units to the right are not enough: " .. all)
+    T.ok(all:find("the ground ran out", 1, true), "and it says so: " .. all)
+    T.ok(not all:find("FAIL left/right turn symmetry", 1, true), "and does not call that a weak turn: " .. all)
+end)

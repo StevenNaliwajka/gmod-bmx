@@ -20,7 +20,7 @@ TEXT = (236, 240, 244)
 DIM = (160, 178, 196)
 # the rental machine and the /bike window show these, in the spawn menu's order
 RIDES = ["bmx_base", "bmx_cruiser", "bmx_mini", "bmx_road", "bmx_fixie", "bmx_city", "bmx_tandem",
-         "bmx_dh", "bmx_twinlink", "bmx_fourbar", "bmx_highpivot", "bmx_unicycle", "bmx_penny", "bmx_scooter", "bmx_skateboard", "weapon_bmx_skates",
+         "bmx_dh", "bmx_twinlink", "bmx_fourbar", "bmx_highpivot", "bmx_trail", "bmx_unicycle", "bmx_penny", "bmx_scooter", "bmx_skateboard", "weapon_bmx_skates",
          "bmx_ebike", "bmx_emoto", "bmx_dirtbike", "bmx_moped"]
 
 
@@ -86,7 +86,7 @@ def main(rack_path, lock_path, out):
          "For admins: put one by a line and look through it. It pans after the rider like a person holding it.",
          ["bmx_filmer_cam"], 104)
     card(sheet, (cx0, 244, cx1, H - 24), "Bike Rental",
-         "A free vending machine: press E, click a picture, ride. These are its pictures, one for every ride.",
+         "A free kiosk: press E, click a picture, ride. These are its pictures, one for every ride.",
          RIDES, 80)
     im = S.annotate(sheet.convert("RGB"), [], "Extras: a rack, a lock, a filming camera and a free rental", W, H)
     im.save(out, quality=90, optimize=True, progressive=True, subsampling=0)

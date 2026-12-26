@@ -482,10 +482,10 @@ BMX.RegisterPoseSet("moto", { label = "Moto: seated forward, feet on the pegs, h
 -- flip every vehicle has.
 --------------------------------------------------------------------------
 local function inAir(st) return st.airMode and true or false end
-BMX.RegisterTrick{ id = "heel_clicker", name = "Heel Clicker", kind = "pose", pose = "heelclicker",
+BMX.RegisterTrick{ id = "heel_clicker", name = "Heel Clicker", kind = "pose", pose = "heelclicker", families = { "moto" },
     points = 14, input = "Alt + A / D in the air on a motorcycle (heels kicked together over the seat)",
     canStart = inAir }
-BMX.RegisterTrick{ id = "cliffhanger", name = "Cliffhanger", kind = "pose", pose = "cliffhanger",
+BMX.RegisterTrick{ id = "cliffhanger", name = "Cliffhanger", kind = "pose", pose = "cliffhanger", families = { "moto" },
     points = 18, input = "Alt + S in the air on a motorcycle (feet up on the bars, sat right back)",
     canStart = inAir }
 

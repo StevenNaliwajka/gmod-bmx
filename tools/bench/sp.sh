@@ -24,6 +24,12 @@
 #                                     in a slalom and still, smoothing on and off, full rate and 30 fps
 #   tools/bench/sp.sh flipshot DIR [IDS]  every skateboard flip with the real keys, photographed from beside
 #   tools/bench/sp.sh lowfps [FPS] [passes]   the camera sweep with the game held to FPS (30), a weak PC
+#   tools/bench/sp.sh icons RAWDIR [filter]   the icon studio (tools/icons/) in this session: the raw
+#                                     pairs to RAWDIR, for tools/icons/compose.py. No server needed
+#   tools/bench/sp.sh look DIR [reel] [filter]   every feature set up, photographed and recorded for a
+#                                     person to check (look_sv.lua): reel "addon" (launch gm_construct) or
+#                                     "city" (BMX_SP_EXTRA="<mode> <map>" at install, BMX_SP_GAMEMODE=bmx,
+#                                     launch petopia_bmx_fall)
 #   tools/bench/sp.sh ready           wait for the client VM to answer ssh and its Steam to be up
 #   tools/bench/sp.sh restore         quit, remove what install added, put the Workshop copy back
 #
@@ -69,9 +75,14 @@ case "${1:-}" in
     if [ -n "${2:-}" ]; then
       (cd "$ROOT" && git archive "$2" addon.json lua materials sound) | r "mkdir -p $G/addons/gmod-bmx-dev && tar xf - -C $G/addons/gmod-bmx-dev"
     else
-      (cd "$ROOT" && tar cf - addon.json lua materials models sound 2>/dev/null) | r "mkdir -p $G/addons/gmod-bmx-dev && tar xf - -C $G/addons/gmod-bmx-dev"
+      (cd "$ROOT" && tar cf - $(ls -d addon.json lua materials models sound 2>/dev/null)) | r "mkdir -p $G/addons/gmod-bmx-dev && tar xf - -C $G/addons/gmod-bmx-dev"
     fi
     (cd "$HERE/probe_addon" && tar cf - .) | r "mkdir -p $G/addons/bmxprobe && tar xf - -C $G/addons/bmxprobe"
+    # BMX_SP_EXTRA: other addon folders to install with it (the gamemode, a map), space separated.
+    for x in ${BMX_SP_EXTRA:-}; do
+      n="bmxextra-$(basename "$x")"
+      (cd "$x" && tar cf - $(ls -d lua gamemodes maps materials models sound addon.json 2>/dev/null)) | r "rm -rf $G/addons/$n; mkdir -p $G/addons/$n && tar xf - -C $G/addons/$n"
+    done
     for f in "$ROOT/tools/ride/camsweep_sv.lua" "$ROOT/tools/bench/realprobe_sv.lua"; do scp -q "$f" "$CL:$G/addons/bmxprobe/lua/$(basename "$f")"; done
     scp -q "$ROOT/tools/ride/camsweep_cl.lua" "$CL:$G/data/camsweep_cl.txt"
     scp -q "$ROOT/tools/bench/realprobe_cl.lua" "$CL:$G/data/realprobe_cl.txt"
@@ -105,7 +116,7 @@ case "${1:-}" in
     # (the old game gone before its log is cleared: a dying session wrote "player ready")
     r "pkill -f GarrysMod/hl2_linu[x]; sleep 2; pkill -9 -f GarrysMod/hl2_linu[x]; while pgrep -f GarrysMod/hl2_linu[x] >/dev/null; do sleep 1; done; rm -f $G/data/probe/cmd.txt $G/data/probe/log.txt; true"
     # -f -n: the game keeps the session's channel open, so a plain ssh never came back
-    ssh -f -n -o BatchMode=yes "$CL" "$RTSEL; echo runtime \$rt; cd $G/.. && export DISPLAY=:1 SteamAppId=4000 SteamGameId=4000 __GL_SYNC_TO_VBLANK=0 vblank_mode=0 && setsid \$rt ./hl2.sh -game garrysmod -windowed -noborder -w 1280 -h 960 -novid -nojoy -condebug +gamemode sandbox $(if [ -n "${BMX_SP_CONNECT:-}" ]; then echo "+connect $BMX_SP_CONNECT"; else echo "+maxplayers ${BMX_SP_MAXPLAYERS:-1} $([ "${BMX_SP_MAXPLAYERS:-1}" -gt 1 ] && echo "+sv_lan 1") +map ${2:-gm_flatgrass}"; fi) >/tmp/gmod-sp.log 2>&1 </dev/null & disown"; echo launched
+    ssh -f -n -o BatchMode=yes "$CL" "$RTSEL; echo runtime \$rt; cd $G/.. && export DISPLAY=:1 SteamAppId=4000 SteamGameId=4000 __GL_SYNC_TO_VBLANK=0 vblank_mode=0 && setsid \$rt ./hl2.sh -game garrysmod -windowed -noborder -w 1280 -h 960 -novid -nojoy -condebug +gamemode ${BMX_SP_GAMEMODE:-sandbox} $(if [ -n "${BMX_SP_CONNECT:-}" ]; then echo "+connect $BMX_SP_CONNECT"; else echo "+maxplayers ${BMX_SP_MAXPLAYERS:-1} $([ "${BMX_SP_MAXPLAYERS:-1}" -gt 1 ] && echo "+sv_lan 1") +map ${2:-gm_flatgrass}"; fi) >/tmp/gmod-sp.log 2>&1 </dev/null & disown"; echo launched
     for _ in $(seq 1 150); do r "grep -q 'player ready' $G/data/probe/log.txt 2>/dev/null" && { focus; echo "session up"; exit 0; }; sleep 2; done
     echo "no session after 5 min"; exit 1 ;;
   cmd) cmd "$2" ;;
@@ -227,9 +238,42 @@ case "${1:-}" in
     cmd 'lua BroadcastLua([[RunString(file.Read("p0bench_cl.txt","DATA"),"p0bench")]])'
     for _ in $(seq 1 40); do r "test -s $G/data/probe/p0.txt" && break; sleep 3; done
     r "cat $G/data/probe/p0.txt" ;;
+  icons)
+    # tools/icons/studio_{sv,cl}.lua, as tools/icons/shoot.sh runs them on a server
+    focus
+    OUT="${2:?icons RAWDIR [filter]}"; mkdir -p "$OUT"
+    r "rm -rf $G/data/bmxstudio"
+    scp -q "$ROOT/tools/icons/studio_sv.lua" "$CL:$G/data/bmxstudio_sv.txt"
+    scp -q "$ROOT/tools/icons/studio_cl.lua" "$CL:$G/data/bmxstudio_cl.txt"
+    cmd 'lua RunString(file.Read("bmxstudio_sv.txt","DATA"),"bmxstudio")'; sleep 2
+    cmd 'lua for _,p in ipairs(player.GetHumans()) do p:SendLua([[net.Receive("bmxstudio_code",function() RunString(net.ReadString(),"bmxstudio") end)]]) end'; sleep 1
+    cmd 'bmxstudio_push'; sleep 2
+    cmd "bmxstudio_run ${3:-}"
+    for _ in $(seq 1 400); do r "test -s $G/data/bmxstudio/_done.txt" && break; sleep 5; done
+    r "cat $G/data/bmxstudio/_done.txt; echo; cd $G/data/bmxstudio && tar cf - *.png" > "$OUT/.tar" || true
+    head -n 1 "$OUT/.tar"; tail -n +2 "$OUT/.tar" | tar xf - -C "$OUT"; rm -f "$OUT/.tar"
+    ls "$OUT" | wc -l ;;
+  look)
+    # tools/bench/look_{sv,cl}.lua: pictures, a recording of the game's sound, when each scene began
+    focus
+    OUT="${2:?look DIR [reel] [filter]}"; mkdir -p "$OUT"
+    r "rm -rf $G/data/look; pkill -x parec; true"
+    scp -q "$HERE/look_sv.lua" "$CL:$G/data/look_sv.txt"
+    scp -q "$HERE/look_cl.lua" "$CL:$G/data/look_cl.txt"
+    cmd "lua LOOK_REEL, LOOK_FILTER, LOOK_HOLD = \"${3:-addon}\", ${4:+\"$4\" or }nil, true"
+    cmd 'lua RunString(file.Read("look_sv.txt","DATA"),"look_sv")'; sleep 6
+    cmd 'lua BroadcastLua([[RunString(file.Read("look_cl.txt","DATA"),"look_cl")]])'; sleep 2
+    ssh -f -n -o BatchMode=yes "$CL" "parec -d rec.monitor --format=s16le --rate=44100 --channels=2 > /tmp/look.raw 2>/dev/null </dev/null"
+    cmd 'lua file.Append("look/times.txt", string.format("%.2f recording\n", SysTime())) LOOK.Start()'
+    for _ in $(seq 1 400); do r "grep -q DONE $G/data/look/times.txt 2>/dev/null" && break; sleep 5; done
+    r "pkill -x parec; true"
+    r "cd $G/data/look && tar cf - ." | tar xf - -C "$OUT"
+    r "gzip -c /tmp/look.raw; rm -f /tmp/look.raw" > "$OUT/sound.raw.gz"
+    cat "$OUT/errors.txt" 2>/dev/null || echo "no Lua errors"
+    ls "$OUT"/*.jpg | wc -l ;;
   shots) mkdir -p "$2"; r "cd $G/data/camsweep && tar cf - *.jpg" | tar xf - -C "$2"; ls "$2" | wc -l ;;
   restore)
-    r "pkill -f GarrysMod/hl2_linu[x]; sleep 2; pkill -9 -f GarrysMod/hl2_linu[x]; rm -rf $G/addons/gmod-bmx-dev $G/addons/bmxprobe $G/data/camsweep_cl.txt $G/data/realprobe_cl.txt $G/data/camsweep_fps.txt; if [ -d $WS.clean-aside ]; then rmdir $WS 2>/dev/null; mv $WS.clean-aside $WS; fi; [ -d $WS/.$BMX_WS.aside ] && mv $WS/.$BMX_WS.aside $WS/$BMX_WS; true"
+    r "pkill -f GarrysMod/hl2_linu[x]; sleep 2; pkill -9 -f GarrysMod/hl2_linu[x]; rm -rf $G/addons/gmod-bmx-dev $G/addons/bmxprobe $G/addons/bmxextra-* $G/data/bmxstudio* $G/data/look $G/data/look_*.txt $G/data/camsweep_cl.txt $G/data/realprobe_cl.txt $G/data/camsweep_fps.txt; if [ -d $WS.clean-aside ]; then rmdir $WS 2>/dev/null; mv $WS.clean-aside $WS; fi; [ -d $WS/.$BMX_WS.aside ] && mv $WS/.$BMX_WS.aside $WS/$BMX_WS; true"
     echo restored ;;
   *) sed -n '2,15p' "$0"; exit 2 ;;
 esac

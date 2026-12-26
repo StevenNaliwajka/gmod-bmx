@@ -7,7 +7,7 @@
 
     WHAT LOCKING IS. A bike with nobody on it, standing on the world, is welded to the
     world (constraint.Weld with the world entity) and marked: `Locked` networked to the
-    clients (a chain and a padlock are drawn on it, cl_oddbikes.lua), and the lock's state
+    clients (the U-lock is drawn on it, cl_lock.lua), and the lock's state
     kept on the bike: who locked it (their SteamID64, so it survives their reconnecting,
     and the player while they are here), and when. The weld is the lock: nothing the
     bike's own simulation or a stray prop does will move it.
@@ -51,6 +51,11 @@ local function sid(ply)
 end
 L.SteamID = sid
 
+-- Whose a lock is, for saying it. The server's own is ours to translate; a player's is not.
+function L.OwnerName(lock)
+    return lock.ownerSID and tostring(lock.ownerName) or BMX.T(lock.ownerName)
+end
+
 function L.IsOwner(bike, ply)
     local lock = L.Of(bike)
     return lock ~= nil and IsValid(ply) and lock.ownerSID == sid(ply)
@@ -75,17 +80,17 @@ end
 
 -- May this player lock this bike? (ok, why).
 function L.CanLock(bike, ply)
-    if not IsValid(bike) or not bike.IsBMX then return false, "that is not a bike" end
+    if not IsValid(bike) or not bike.IsBMX then return false, BMX.L("that is not a bike") end
     local owner = bike.BMXOwner
     if IsValid(ply) and IsValid(owner) and owner ~= ply and not BMX.Can(ply, L.PRIV) then
-        return false, "it is " .. owner:Nick() .. "'s bike"
+        return false, BMX.L("it is %s's bike", owner:Nick())
     end
-    if BMX.VehicleEnabled and not BMX.VehicleEnabled("stock") then return false, "bikes are switched off on this server" end
-    if L.Of(bike) then return false, "it is already locked" end
-    if IsValid(bike:GetDriver()) then return false, "somebody is riding it" end
-    if bike.BMXRack then return false, "it is on a rack" end
-    if BMX.IsFallen and BMX.IsFallen(bike) then return false, "it has fallen over: stand it up first" end
-    if not onTheWorld(bike) then return false, "there is nothing to lock it to" end
+    if BMX.VehicleEnabled and not BMX.VehicleEnabled("stock") then return false, BMX.L("bikes are switched off on this server") end
+    if L.Of(bike) then return false, BMX.L("it is already locked") end
+    if IsValid(bike:GetDriver()) then return false, BMX.L("somebody is riding it") end
+    if bike.BMXRack then return false, BMX.L("it is on a rack") end
+    if BMX.IsFallen and BMX.IsFallen(bike) then return false, BMX.L("it has fallen over: stand it up first") end
+    if not onTheWorld(bike) then return false, BMX.L("there is nothing to lock it to") end
     return true
 end
 
@@ -109,9 +114,9 @@ end
 -- on and the owner's physgun are the owner's, so they pass the same test.
 function L.Unlock(bike, ply, force)
     local lock = L.Of(bike)
-    if not lock then return false, "it is not locked" end
+    if not lock then return false, BMX.L("it is not locked") end
     if not force and not L.CanUnlock(bike, ply) then
-        return false, "it is locked by " .. tostring(lock.ownerName)
+        return false, BMX.L("it is locked by %s", L.OwnerName(lock))
     end
     if lock.weld and IsValid(lock.weld) then lock.weld:Remove() end
     bike.BMXLock = nil
@@ -132,7 +137,7 @@ hook.Add("BMX_CanMount", "BMX.Lock", function(ply, bike)
         L.Unlock(bike, ply)
         return
     end
-    if IsValid(ply) then ply:ChatPrint("[BMX] it is locked by " .. tostring(bike.BMXLock.ownerName) .. ".") end
+    if IsValid(ply) then BMX.Tell(ply, "it is locked by %s.", L.OwnerName(bike.BMXLock)) end
     return false
 end)
 
@@ -158,7 +163,7 @@ end)
 hook.Add("CanTool", "BMX.Lock", function(ply, tr)
     local ent = tr and tr.Entity
     if L.Of(ent) and not L.CanUnlock(ent, ply) then
-        if IsValid(ply) then ply:ChatPrint("[BMX] it is locked by " .. tostring(ent.BMXLock.ownerName) .. ".") end
+        if IsValid(ply) then BMX.Tell(ply, "it is locked by %s.", L.OwnerName(ent.BMXLock)) end
         return false
     end
 end)

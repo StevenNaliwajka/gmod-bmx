@@ -235,40 +235,6 @@ local function capBolt(B, p, axis, r, h)
     lathe(B, { { 0, 0, true }, { r, 0, true }, { r, h * 0.85 }, { r * 0.85, h, true }, { r * 0.45, h, true }, { r * 0.45, h * 0.6, true }, { 0, h * 0.6, true } }, p, axis, 10)
 end
 
--- The down tube's graphic, as the BMX's (role "decal", u along the tube).
-local function decalTube(M, a, b, rad, t0, t1)
-    local D = M:bucket("frame", "decal")
-    local dir = norm(sub(b, a))
-    local up = norm(sub(Z, mul(dir, dir[3])))
-    local ni, nj, arc = 24, 10, 0.95
-    for _, s in ipairs({ 1, -1 }) do
-        local side = V(0, s, 0)
-        local P, N, U = {}, {}, {}
-        for i = 0, ni do
-            local t = t0 + (t1 - t0) * i / ni
-            local c = lerp(a, b, t)
-            local r = type(rad) == "function" and rad(t) or rad
-            P[i], N[i], U[i] = {}, {}, {}
-            for j = 0, nj do
-                local ang = (j / nj * 2 - 1) * arc
-                local n = add(mul(side, cos(ang)), mul(up, sin(ang)))
-                P[i][j] = add(c, mul(n, r + 0.012))
-                N[i][j] = n
-                local u = (s == -1) and (1 - i / ni) or (i / ni)
-                U[i][j] = { u, 1 - j / nj }
-            end
-        end
-        for i = 0, ni - 1 do
-            for j = 0, nj - 1 do
-                quad(D, P[i][j], P[i + 1][j], P[i + 1][j + 1], P[i][j + 1],
-                    N[i][j], N[i + 1][j], N[i + 1][j + 1], N[i][j + 1],
-                    U[i][j][1], U[i][j][2], U[i + 1][j][1], U[i + 1][j][2],
-                    U[i + 1][j + 1][1], U[i + 1][j + 1][2], U[i][j + 1][1], U[i][j + 1][2])
-            end
-        end
-    end
-end
-
 --------------------------------------------------------------------------
 -- GEOMETRY: every hard point, from the registry's numbers and the design D.
 --------------------------------------------------------------------------
@@ -1235,6 +1201,8 @@ local ROAD = {
     ttR = function(t) return 0.66 - 0.04 * t, 0.62 - 0.06 * t end,
     dtR = function(t) return 0.98 - 0.02 * t, 0.84 + 0.1 * t end,
     dtRmax = 0.95, ttRmax = 0.67,
+    -- the same oval for the graphic on it: half its height, half its width
+    dtSec = { oval = true, hu = function(t) return 0.84 + 0.1 * t end, hv = function(t) return 0.98 - 0.02 * t end },
     stR = 0.72, csY0 = 1.05, csEnd = { 1.85, 0.12 }, csR = { 0.46, 0.3, 0.38, 0.25 },
     ssJoin = -1.9, ssBack = -0.12, ssY0 = 0.3, ssEnd = { 0.85, 1.55 }, ssR = { 0.3, 0.24, 0.27, 0.22 },
     dropY = 2.72,
@@ -1274,7 +1242,7 @@ local FIXIE = {
     offset = 1.75, forkL = 14.55, crownGap = 0.5, htLen = 7.4,
     seatAngle = 73, stExt = 1.0, ttDrop = 1.9, dtUp = 0.9,
     htRb = 0.66, htRt = 0.66, bbHalf = 1.36, bbR = 0.8, lugs = true, lugRole = "chrome",
-    ttR = 0.56, dtR = 0.6, dtRmax = 0.6, stR = 0.58,
+    ttR = 0.56, dtR = 0.6, dtRmax = 0.6, dtSec = { r = 0.6 }, stR = 0.58,
     csY0 = 1.0, csEnd = { 1.6, 0.05 }, csR = { 0.4, 0.26, 0.34, 0.22 },
     ssJoin = 0.25, ssBack = 0.62, ssY0 = 0.42, ssEnd = { 0.9, 1.25 }, ssR = { 0.28, 0.22, 0.28, 0.22 }, fastback = true,
     dropY = 2.57,
@@ -1310,7 +1278,7 @@ local function build(opt, D)
     local M = Pm.newModel()
     local L = geom(opt, D)
     buildFrame(M, L, D)
-    decalTube(M, L.dtHead, L.bb, D.dtRmax, 0.2, 0.75)
+    G.parts.decalTube(M, "frame", { L.dtHead, L.bb }, D.dtSec, 0.2, 0.75)
     buildSaddle(M, L, D)
     local R = buildWheels(M, L, D)
     buildFork(M, L, D)

@@ -148,19 +148,19 @@ if SERVER then
         for _, p in ipairs(BMX.Palette) do names[#names + 1] = string.lower(p.name) end
         local i = BMX.PaletteIndex(args[1])
         if not i then
-            ply:ChatPrint("[BMX] colours: " .. table.concat(names, ", "))
+            BMX.Tell(ply, "colours: %s", table.concat(names, ", "))
             return
         end
         local bike = bikeFor(ply)
         if not bike then
-            ply:ChatPrint("[BMX] ride a bike, or look at one nearby, to paint it.")
+            BMX.Tell(ply, "ride a bike, or look at one nearby, to paint it.")
             return
         end
         -- A PARKED BIKE through the same door as the context menu's "Bike colour": the
         -- lock and the prop protection have their say there (CanProperty), and this
         -- command painted anybody's bike, a locked one too, with smoke for everyone.
         if bike:GetDriver() ~= ply and not mayPaint(ply, bike) then
-            ply:ChatPrint("[BMX] that bike is not yours to paint.")
+            BMX.Tell(ply, "that bike is not yours to paint.")
             return
         end
         if CurTime() < (ply.BMXNextRecolor or 0) then return end
@@ -209,8 +209,9 @@ end
 -- The context menu (hold C, right-click the bike): Bike colour -> a colour.
 --------------------------------------------------------------------------
 if properties then
+    BMX.LangPhrase("bmx.bike_colour", "Bike colour")
     properties.Add("bmx_color", {
-        MenuLabel = "Bike colour",
+        MenuLabel = "#bmx.bike_colour",        -- (as the game's own are: the engine looks it up)
         Order = 600,
         MenuIcon = "icon16/color_wheel.png",
 
@@ -223,7 +224,7 @@ if properties then
         MenuOpen = function(self, option, ent)
             local sub = option:AddSubMenu()
             for i, p in ipairs(BMX.Palette) do
-                sub:AddOption(p.name, function() self:Paint(ent, i) end)
+                sub:AddOption(BMX.L(p.name), function() self:Paint(ent, i) end)
             end
         end,
 

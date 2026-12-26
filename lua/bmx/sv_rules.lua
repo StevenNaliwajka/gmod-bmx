@@ -143,12 +143,14 @@ hook.Add("PlayerSpawnSENT", "BMX.Enabled", function(ply, class)
     local id = BMX.IdForClass(class)
     if not id then return end
     if not BMX.VehicleEnabled(id) then
-        if IsValid(ply) then ply:ChatPrint("[BMX] " .. string.lower(BMX.Families[BMX.Vehicles[id].family].category) ..
-            " are switched off on this server (bmx_allow_" .. BMX.Families[BMX.Vehicles[id].family].key .. " 0).") end
+        if IsValid(ply) then
+            local fam = BMX.Families[BMX.Vehicles[id].family]
+            BMX.Tell(ply, "%s are switched off on this server (bmx_allow_%s 0).", BMX.T(string.lower(fam.category)), fam.key)
+        end
         return false
     end
     if not BMX.DebugAllowed(BMX.Vehicles[id], ply) then
-        if IsValid(ply) then ply:ChatPrint("[BMX] " .. id .. " is a debug vehicle: set bmx_debug 1 to spawn it.") end
+        if IsValid(ply) then BMX.Tell(ply, "%s is a debug vehicle: set bmx_debug 1 to spawn it.", id) end
         return false
     end
 end)
@@ -176,9 +178,8 @@ function BMX.AtBikeLimit(ply)
     local limit = maxPer:GetInt()
     if limit <= 0 or not IsValid(ply) then return false end
     if BMX.BikesOwnedBy(ply) >= limit then
-        ply:ChatPrint(string.format("[BMX] you already have %d bike%s out " ..
-            "(bmx_max_per_player %d). Remove one first.",
-            limit, limit == 1 and "" or "s", limit))
+        BMX.Tell(ply, limit == 1 and "you already have %d bike out (bmx_max_per_player %d). Remove one first."
+            or "you already have %d bikes out (bmx_max_per_player %d). Remove one first.", limit, limit)
         return true
     end
     return false
@@ -194,3 +195,17 @@ end)
 hook.Add("PlayerSpawnedSENT", "BMX.Owner", function(ply, ent)
     if IsValid(ent) and ent.IsBMX then ent.BMXOwner = ply end
 end)
+
+-- WHOSE A BIKE IS, for a door that is not PlayerSpawnSENT: a shop, a quest, an admin
+-- tool (docs/MODDING.md, "Selling a bike"). The limit counts it, the lock is its owner's,
+-- and prop protection is told when there is one. nil gives it to nobody.
+function BMX.SetOwner(ent, ply)
+    if not (IsValid(ent) and ent.IsBMX) then return false end
+    ply = IsValid(ply) and ply or nil
+    ent.BMXOwner = ply
+    if ply and ent.SetCreator then ent:SetCreator(ply) end
+    if ply and ent.CPPISetOwner then ent:CPPISetOwner(ply) end
+    return true
+end
+-- DarkRP's F4 menu makes the entity itself and says so after (sh_createitems.lua).
+hook.Add("playerBoughtCustomEntity", "BMX.Owner", function(ply, _, ent) BMX.SetOwner(ent, ply) end)

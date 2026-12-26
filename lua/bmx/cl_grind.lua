@@ -2,8 +2,10 @@
     bmx/cl_grind.lua
 
     What a grind looks and sounds like: sparks thrown back off the contact,
-    and a metal scrape that rises in pitch with speed. The server decides the
-    grind (sv_grind.lua) and networks which one it is (ENT:GetGrind):
+    and a scrape that rises in pitch with speed: steel on steel on a rail or coping,
+    grit on a concrete ledge. The server decides the grind (sv_grind.lua) and networks
+    which one it is (ENT:GetGrind); what it is ON it does not say, so that is looked
+    at here (BMX.GrindSoundAt, sh_sound.lua):
 
         1  crank grind: the chainring on the pipe
         2  pegs on the left, 3 pegs on the right: both pegs on the edge
@@ -70,6 +72,21 @@ local function sparks(ent, code, dt, frac)
     live[ent].owed = live[ent].owed % 1
 end
 
+-- The scrape's loop, chosen by the surface under the first contact when the grind
+-- starts. A look that finds nothing (the bike's drawn position a moment behind the
+-- flag) is steel for now, and is asked again a few times.
+local LOOKS = 4
+local function scrape(ent, s, code, now)
+    if s.key and (s.sure or s.looks >= LOOKS or now < s.lookAt) then return s.key end
+    local lp = BMX.GrindContacts(ent, code)[1]
+    local key, sure = BMX.GrindSoundAt(lp and ent:LocalToWorld(lp) or ent:GetPos(),
+        { ent, ent:GetPod(), ent:GetDriver() })
+    s.looks, s.lookAt, s.sure = (s.looks or 0) + 1, now + 0.12, sure
+    if key ~= s.key and s.patch then s.patch:Stop() s.patch = nil end
+    s.key = key
+    return key
+end
+
 local last = 0
 hook.Add("Think", "BMX.Grind", function()
     local now = CurTime()
@@ -78,7 +95,8 @@ hook.Add("Think", "BMX.Grind", function()
     last = now
 
     for ent, s in pairs(live) do
-        if not IsValid(ent) or (ent.GetGrind and ent:GetGrind() == 0) then
+        if not IsValid(ent) or (ent.GetGrind and ent:GetGrind() == 0)
+            or (ent.IsDormant and ent:IsDormant()) then
             if s.patch then s.patch:Stop() end
             if s.em then s.em:Finish() end
             live[ent] = nil
@@ -87,23 +105,24 @@ hook.Add("Think", "BMX.Grind", function()
 
     for _, ent in ipairs(BMX.FrameVehicles()) do
         local code = ent.IsBMX and ent.GetGrind and ent:GetGrind() or 0
+        if code > 0 and ent.IsDormant and ent:IsDormant() then code = 0 end
         if code > 0 then
             live[ent] = live[ent] or {}
             local s = live[ent]
-            local S = BMX.Sounds.grind
+            local S = BMX.Sounds[scrape(ent, s, code, now)]
             local cfg = ent:Cfg()
             local top = BMX.Gears.TopCeiling(ent, cfg)
             local frac = math.Clamp(ent:GetVelocity():Length() / math.max(top, 1), 0, 1)
             if not s.patch then
                 s.patch = CreateSound(ent, S.path)
                 s.patch:SetSoundLevel(S.level)
-                s.patch:PlayEx(S.vol * BMX.VolRide(), S.pitch[1])
+                s.patch:PlayEx(BMX.SoundsOn() and S.vol * BMX.VolRide() or 0, S.pitch[1])
             end
             -- The scrape follows the same two switches as the rest of the sound
             -- (cl_sound.lua): the player's ride volume, and the admin's mute.
             s.patch:ChangeVolume(BMX.SoundsOn() and S.vol * BMX.VolRide() or 0, 0.1)
             s.patch:ChangePitch(Lerp(frac, S.pitch[1], S.pitch[2]), 0.1)
-            sparks(ent, code, dt, frac)
+            if BMX.Effects.On() then sparks(ent, code, dt, frac) end
         end
     end
 end)

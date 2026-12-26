@@ -1,7 +1,7 @@
 --[[--------------------------------------------------------------------------
     bmx/sh_rental.lua
 
-    THE BIKE RENTAL: a vending machine (entity bmx_rental) that hands out any
+    THE BIKE RENTAL: a kiosk (entity bmx_rental) that hands out any
     vehicle for free. Walk up, press E, click a picture, and you are on it. No
     console, no Q menu, no chat command: a player who has never heard of /bike
     can still ride. A map puts the machines where people spawn
@@ -19,7 +19,7 @@
 
         sv_rental.lua  renting, returning, the idle sweep
         cl_rental.lua  the window
-        entities/bmx_rental  the machine
+        entities/bmx_rental  the machine; cl_kiosk.lua draws it
 ----------------------------------------------------------------------------]]
 
 BMX = BMX or {}
@@ -29,6 +29,8 @@ local R = BMX.Rental
 R.NET_OPEN = "bmx_rental_open"   -- server -> client: open the window for this machine
 R.NET_RENT = "bmx_rental_rent"   -- client -> server: this machine, this vehicle
 
+-- What it is to the engine: its collision and its size. The kiosk is drawn round it
+-- (cl_geo_kiosk.lua), and this model is never seen.
 R.Model    = "models/props_interiors/vendingmachinesoda01a.mdl"
 R.REACH    = 160    -- u: how close to the machine a rent is honoured
 R.BAY      = 40     -- u: how far in front of the machine's face the vehicle appears

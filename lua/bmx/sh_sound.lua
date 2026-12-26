@@ -3,25 +3,15 @@
 
     Every sound this addon plays, in one table, on both realms.
 
-    WHY ALMOST NOTHING IS SHIPPED IN THE ADDON. Two reasons, and the second is the one
-    that matters. The addon has zero content dependencies on purpose (see
-    docs/DESIGN.md section 8): clone it, ride it, no mounts, no downloads, no
-    missing-content errors for half a server. And audio lifted out of another
-    game is the fastest way to have a public Workshop item and its repository
-    taken down. Base-game sounds have neither problem -- they are already on
-    every client, they cost nothing to license, and they add not one byte to
-    the .gma.
+    WHERE THEY COME FROM. Nearly all of them are the addon's own (sound/bmx/),
+    synthesised by tools/sound/make_sounds.py: original work, nothing recorded and
+    nothing lifted from another game, which is the fastest way to have a public
+    Workshop item taken down. The server sends them to clients without the
+    Workshop copy (sv_icons.lua). The addon needs no mount and no other download
+    (docs/DESIGN.md section 8).
 
-    The exceptions are sounds the addon MAKES (sound/bmx/: the bell, the horn, the
-    freewheel's tick, the engines, the motor and the rolling wheels, all
-    synthesised by tools/sound/make_sounds.py), which are original, so neither
-    reason applies; the server sends them to clients without the Workshop copy
-    (sv_icons.lua).
-
-    THE REST ARE PLACEHOLDERS, chosen by reading filenames on a headless server.
-    Nobody has heard them. Every entry says what it is standing in for, so
-    replacing one with something recorded or CC0 is a one-line edit against a
-    stated intent rather than a guess at what the last person meant.
+    Three are still the base game's, which every client has: the wind, a splash
+    and the puff of a colour change. Each says what it is standing in for.
 
     ONE TABLE, ON BOTH REALMS, because the loops are client-side (they change
     pitch many times a second and everything they read is already networked)
@@ -55,13 +45,20 @@ BMX.Sounds = {
         level  = 70,
     },
 
-    -- Sliding tyre. rubber_tire_strain is the closest thing base GMod has to a
-    -- tyre being asked for more than it has. Standing in for: a skid.
+    -- A sliding tyre: the rough note of tread sticking and slipping on something hard,
+    -- and on dirt, grass or sand the low plough of it, with stones. cl_sound.lua asks
+    -- the ground which (BMX.SkidSoundKey). A skater's brake is the first one, higher.
     skid = {
-        path   = "physics/rubber/rubber_tire_strain1.wav",
-        vol    = 0.55,
+        path   = "bmx/skid.wav",
+        vol    = 0.42,
         pitch  = { 80, 130 },
         level  = 75,
+    },
+    skid_dirt = {
+        path   = "bmx/skid_dirt.wav",
+        vol    = 0.42,
+        pitch  = { 80, 125 },
+        level  = 73,
     },
 
     -- THE FREEWHEEL, which is the sound a BMX actually makes. Coasting with the
@@ -101,12 +98,21 @@ BMX.Sounds = {
         level   = 60,
     },
 
-    -- Frame or pegs sliding on a rail (cl_grind.lua). Standing in for: a grind.
+    -- Pegs, a frame, trucks or a boot's plate sliding: on steel (a rail, coping),
+    -- and on a concrete ledge. Chosen by what is under the contact when the grind
+    -- starts (BMX.GrindSoundKey), not by the grind: a peg on coping and a peg on a
+    -- ledge are the same move.
     grind = {
-        path   = "physics/metal/metal_box_scrape_rough_loop1.wav",
+        path   = "bmx/grind.wav",
         vol    = 0.55,
         pitch  = { 85, 125 },
         level  = 75,
+    },
+    grind_ledge = {
+        path   = "bmx/grind_ledge.wav",
+        vol    = 0.45,
+        pitch  = { 80, 120 },
+        level  = 74,
     },
 
     -- THE MOTORS (G14, G15; cl_motor.lua). Loops whose PITCH follows the networked rpm,
@@ -141,6 +147,14 @@ BMX.Sounds = {
         level   = 74,
     },
 
+    -- An engine started and stopped (cl_motor.lua): the dirt bike's kick starter and
+    -- its first bangs, the moped catching off its pedals, and each running down.
+    -- `catch` is how long into the file the engine takes: the loop waits for it.
+    engine_start   = { path = "bmx/engine_start.wav",   vol = 0.55, level = 76, catch = 0.62 },
+    engine_stop    = { path = "bmx/engine_stop.wav",    vol = 0.45, level = 74 },
+    engine2t_start = { path = "bmx/engine2t_start.wav", vol = 0.45, level = 72, catch = 0.45 },
+    engine2t_stop  = { path = "bmx/engine2t_stop.wav",  vol = 0.38, level = 70 },
+
     -- THE WIND, which is what sells speed on a downhill or a big air. A loop,
     -- client-side, whose volume follows speed SQUARED (BMX.WindVolume): air
     -- resistance is quadratic, so a rider hears almost nothing at a walk and a
@@ -159,18 +173,19 @@ BMX.Sounds = {
     -- their console, and neither says which line referenced it.
     ----------------------------------------------------------------------
 
-    -- Tyres arriving. Standing in for: a landing.
-    land_soft = { path = "physics/rubber/rubber_tire_impact_soft%d.wav",
-                  variants = 3, vol = 0.6, level = 68 },
-    land_hard = { path = "physics/rubber/rubber_tire_impact_hard%d.wav",
-                  variants = 3, vol = 1.0, level = 78 },
+    -- Tyres arriving: an air-filled thump, and the harder it is the more rim and
+    -- spokes ring. On soft ground no ring, and soil in place of the slap
+    -- (BMX.LandSoundKey picks; the server's wheels know what they are standing on).
+    land_soft = { path = "bmx/land_soft%d.wav", variants = 3, vol = 0.6, level = 68 },
+    land_hard = { path = "bmx/land_hard%d.wav", variants = 3, vol = 1.0, level = 78 },
+    land_soft_dirt = { path = "bmx/land_soft_dirt%d.wav", variants = 3, vol = 0.5, level = 67 },
+    land_hard_dirt = { path = "bmx/land_hard_dirt%d.wav", variants = 3, vol = 0.85, level = 76 },
 
     -- A deck arriving instead of tyres (BMX.LandSoundKey): the skateboard's wood,
-    -- the scooter's metal. Standing in for: a deck landing.
-    land_wood  = { path = "physics/wood/wood_box_impact_hard%d.wav",
-                   variants = 3, vol = 0.85, level = 74 },
-    land_metal = { path = "physics/metal/metal_solid_impact_soft%d.wav",
-                   variants = 3, vol = 0.8, level = 74 },
+    -- the scooter's metal, and a skater's two boots.
+    land_wood  = { path = "bmx/land_wood%d.wav", variants = 3, vol = 0.85, level = 74 },
+    land_metal = { path = "bmx/land_metal%d.wav", variants = 3, vol = 0.6, level = 74 },
+    land_skate = { path = "bmx/land_skate%d.wav", variants = 3, vol = 0.7, level = 71 },
 
     -- THE BIKE'S MECHANISM, one-shots, all the addon's own (sound/bmx/): a gear
     -- change (the derailleur, or a motorbike's gearbox pitched down), the chain
@@ -180,10 +195,9 @@ BMX.Sounds = {
     stand_down = { path = "bmx/kickstand_down.wav", vol = 0.55, level = 64 },
     stand_up   = { path = "bmx/kickstand_up.wav", vol = 0.5, level = 64 },
 
-    -- The rider's own effort as they unweight. Standing in for: the pop of a
-    -- bunny hop, which is mostly body and tyre rather than bike.
-    hop = { path = "physics/body/body_medium_impact_soft%d.wav",
-            variants = 4, vol = 0.4, level = 65 },
+    -- A bunny hop: the tyres springing back and the rider coming up with them, which
+    -- is mostly body and rubber rather than bike.
+    hop = { path = "bmx/hop%d.wav", variants = 3, vol = 0.4, level = 65 },
 
     -- The puff of smoke when a bike changes colour (sh_color.lua).
     recolor = { path = "garrysmod/balloon_pop_cute.wav", vol = 0.45, level = 68 },
@@ -209,16 +223,25 @@ BMX.Sounds = {
     splash = { path = "ambient/water/water_splash%d.wav",
                variants = 3, vol = 0.9, level = 76 },
 
-    -- THE BOARD (G23). Standing in for: a tail snapping the ground (the pop of an
-    -- ollie), a shoe scuffing along the ground (a kick of the push).
-    board_pop  = { path = "physics/wood/wood_plank_impact_hard%d.wav",
-                   variants = 3, vol = 0.7, level = 70 },
-    board_push = { path = "physics/concrete/concrete_impact_soft%d.wav",
-                   variants = 3, vol = 0.35, level = 62 },
+    -- THE BOARD (G23): the tail snapping the ground (the pop of an ollie), a shoe
+    -- scuffing along it (a kick of the push; the scooter's and a skater's stride too).
+    board_pop  = { path = "bmx/board_pop%d.wav", variants = 3, vol = 0.7, level = 70 },
+    board_push = { path = "bmx/board_push%d.wav", variants = 3, vol = 0.3, level = 62 },
 
-    -- Frame hitting the world. Standing in for: a crash.
-    crash = { path = "physics/metal/metal_box_impact_hard%d.wav",
-              variants = 3, vol = 1.0, level = 80 },
+    -- A vehicle hitting the world, several hits as its parts arrive
+    -- (BMX.CrashSoundKey): a bicycle, a motorbike, a deck, a skater.
+    crash        = { path = "bmx/crash%d.wav", variants = 3, vol = 0.9, level = 80 },
+    crash_moto   = { path = "bmx/crash_moto%d.wav", variants = 2, vol = 1.0, level = 82 },
+    crash_board  = { path = "bmx/crash_board%d.wav", variants = 2, vol = 0.9, level = 76 },
+    crash_skates = { path = "bmx/crash_skates%d.wav", variants = 2, vol = 0.9, level = 75 },
+
+    -- THE TRICK HUD'S THREE (cl_trickhud.lua): heard by the rider alone, at bmx_vol_ride.
+    -- A knock and a struck bar, three bars going up, a slack one sliding down
+    -- (tools/sound/make_sounds.py). Quiet: they come many times a minute.
+    -- Level 0: the same wherever the camera is, trackside included.
+    trick_landed = { path = "bmx/trick_landed.wav", vol = 0.35, level = 0 },
+    combo_bank   = { path = "bmx/combo_bank.wav",   vol = 0.5,  level = 0 },
+    combo_lost   = { path = "bmx/combo_lost.wav",   vol = 0.5,  level = 0 },
 }
 
 -- Does this vehicle have a freewheel to tick? Only a pedal drive with a ratchet hub:
@@ -234,8 +257,8 @@ end
 
 -- How many times a freewheel clicks per turn of the wheel against the cranks: its
 -- engagement points. A BMX cassette hub has about 36; a downhill hub is a loud,
--- quick 54; a pedal-assist hub motor a coarse 24.
-local POINTS = { dh = 54, twinlink = 54, fourbar = 54, highpivot = 54, ebike = 24 }
+-- quick 54, a trail hub not quite that; a pedal-assist hub motor a coarse 24.
+local POINTS = { dh = 54, twinlink = 54, fourbar = 54, highpivot = 54, trail = 48, ebike = 24 }
 function BMX.FreewheelPoints(def)
     return def and POINTS[def.id] or 36
 end
@@ -277,11 +300,90 @@ function BMX.RollSoundKey(def)
     return def and URETHANE[def.family] and "roll_wheel" or "roll"
 end
 
--- What a vehicle lands with: `key` (land_soft / land_hard, the tyres) unless it
--- lands on a deck.
-local DECK = { board = "land_wood", scooter = "land_metal" }
-function BMX.LandSoundKey(def, key)
-    return def and DECK[def.family] or key
+--------------------------------------------------------------------------
+-- WHAT IS UNDER THE WHEELS. Source types a surface by its material's letter
+-- (MAT_DIRT and the rest: an ASCII code in tr.MatType). `soft` is anything a tyre
+-- sinks into, `metal` anything steel.
+--
+-- A park piece has no material worth asking: its base model is a stock cube, so
+-- the type the engine gives is the cube's. It goes by its shape id, and the
+-- drawings in sh_park.lua: the dirt jump is dirt, what has a "ledge" line concrete or planks,
+-- and everything else you can grind (rails, coping) is steel.
+--------------------------------------------------------------------------
+local SOFT = {
+    [MAT_DIRT or 68] = true, [MAT_GRASS or 85] = true, [MAT_SAND or 78] = true,
+    [MAT_SNOW or 74] = true, [MAT_FOLIAGE or 79] = true, [MAT_SLOSH or 83] = true,
+}
+local METAL = {
+    [MAT_METAL or 77] = true, [MAT_VENT or 86] = true, [MAT_GRATE or 71] = true,
+    [MAT_COMPUTER or 80] = true,
+}
+local CONCRETE_PIECES = { ledge = true, hubba = true, funbox = true, jerseybarrier = true,
+    bench = true, picnictable = true }                      -- (these two are planks: nothing in them rings either)
+
+local function pieceShape(ent)
+    -- The spawn menu's classes derive from bmx_park_piece and keep its GetShape.
+    return IsValid(ent) and ent.GrindLines and ent.GetShape and ent:GetShape() or nil
+end
+
+function BMX.SoftGround(mat, ent)
+    local shape = pieceShape(ent)
+    if shape then return shape == "dirtjump" end
+    return SOFT[mat] == true
+end
+
+-- What a skidding tyre sounds like there.
+function BMX.SkidSoundKey(mat, ent)
+    return BMX.SoftGround(mat, ent) and "skid_dirt" or "skid"
+end
+
+-- What a grind sounds like there. `mat` nil is a trace that found nothing, and that is
+-- a rail: a ledge is hard to miss.
+function BMX.GrindSoundKey(mat, ent)
+    local shape = pieceShape(ent)
+    if shape then return CONCRETE_PIECES[shape] and "grind_ledge" or "grind" end
+    return (mat == nil or METAL[mat]) and "grind" or "grind_ledge"
+end
+
+-- The answer for something sliding at `at` (world): one short, thin box down through
+-- the contact. A box and not a line, because a rail is a few units wide and what is
+-- networked is a few units late. Second result: did it find anything?
+local BOX = 2.5
+function BMX.GrindSoundAt(at, filter)
+    local tr = util.TraceHull({
+        start = at + Vector(0, 0, 7), endpos = at - Vector(0, 0, 9),
+        mins = Vector(-BOX, -BOX, 0), maxs = Vector(BOX, BOX, 1),
+        filter = filter, mask = MASK_SOLID,
+    })
+    if not tr.Hit then return "grind", false end
+    return BMX.GrindSoundKey(tr.MatType, tr.Entity), true
+end
+
+-- What a vehicle lands with: `key` (land_soft / land_hard, the tyres), its dirt
+-- version on soft ground, unless it lands on a deck or on boots.
+local DECK = { board = "land_wood", scooter = "land_metal", skates = "land_skate" }
+function BMX.LandSoundKey(def, key, soft)
+    local deck = def and DECK[def.family]
+    if deck then return deck end
+    return soft and key .. "_dirt" or key
+end
+
+-- How a landing falling at `fall` u/s is heard: the key and the volume, or nil when it
+-- is only a step down. One rule for a vehicle (bmx_base's OnLanded) and for a skater
+-- (sv_skates.lua).
+function BMX.LandingSound(def, fall, soft)
+    if fall <= 40 then return nil end
+    local key = BMX.LandSoundKey(def, fall > 320 and "land_hard" or "land_soft", soft)
+    return key, BMX.Sounds[key].vol * math.Clamp(fall / 600, 0.25, 1)
+end
+
+-- What a vehicle's crash sounds like. A scooter is tubes and a wheel, as a bicycle is,
+-- and so is the e-bike, for all that it is listed with the motors.
+local CRASH = { board = "crash_board", skates = "crash_skates" }
+function BMX.CrashSoundKey(def)
+    if not def then return "crash" end
+    if def.family == "moto" and def.drive and def.drive.kind ~= "assist" then return "crash_moto" end
+    return CRASH[def.family] or "crash"
 end
 
 -- Pick one numbered variant of a family, or the plain path if it has none.

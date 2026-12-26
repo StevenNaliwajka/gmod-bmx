@@ -181,6 +181,18 @@ def judge(run, baseline, budget=BUDGET):
         check("benches before features left the world clean", not left,
               "nothing left" if not left else "left behind: " + left)
 
+    # A SLOW BOX is said, never excused: when the scene with nothing spawned cost the server
+    # half as much again as the baseline's, the other server times are high for the same
+    # reason (the evening run of 2026-12-22: idle 1.57 ms/s against 0.80 that morning, and
+    # three vehicles over their ceilings on code that held them all). The failures stand; the
+    # note says to run it again on a quiet box before looking for them in the code.
+    # tests/test_perf.lua counts the same work in instructions, which no box changes.
+    for scene, f in (run.get("features") or {}).items():
+        b = ((baseline or {}).get("features") or {}).get(scene) or {}
+        if scene.startswith("idle:") and f.get("server") and b.get("server") and f["server"] > b["server"] * 1.5:
+            check("note: the server box was slow, run it again before blaming the code", True,
+                  f"idle {f['server']:.2f} ms/s, baseline {b['server']:.2f}")
+
     for key in ("features", "riders"):
         base = (baseline or {}).get(key) or {}
         for scene, f in sorted((run.get(key) or {}).items()):
@@ -236,6 +248,8 @@ def main(argv):
     for name, ok, detail in rows:
         if not ok:
             print(f"FAIL {name}: {detail}")
+        elif name.startswith("note:"):
+            print(f"{name}: {detail}")
     print(f"{len(rows) - len(broken)} of {len(rows)} budget checks held")
     if out:
         with open(out, "w", encoding="utf-8") as fh:

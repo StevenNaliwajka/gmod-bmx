@@ -46,8 +46,10 @@ while i < len(lines):
     elif l.startswith('B '):
         _, g, mat, det, n = l.split()
         n = int(n)
-        arr = np.array([list(map(float, x.split())) for x in lines[i + 1:i + 1 + n]], np.float64)
-        buckets.append((g, mat, det == '1', arr))
+        # the lettering is left out: showcase.py and sides.py draw it, from its sheets
+        if mat not in ('decal', 'tyretext'):
+            arr = np.array([list(map(float, x.split())) for x in lines[i + 1:i + 1 + n]], np.float64)
+            buckets.append((g, mat, det == '1', arr))
         i += 1 + n
     else:
         i += 1

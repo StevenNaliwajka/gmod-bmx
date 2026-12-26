@@ -27,6 +27,7 @@
 import sys, os, re, json, math
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
+import lettering
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
@@ -64,9 +65,11 @@ MAT = {
     "lens":    ((0.8, 0.8, 0.78), 1.0, 90, 0.6),
     "redlens": ((0.75, 0.05, 0.04), 0.8, 70, 0.3),
     "amber":   ((0.9, 0.5, 0.05), 0.8, 70, 0.3),
-    "decal":    ((0.9, 0.9, 0.9), 0.5, 60, 0.1),      # textured in the game; flat here
+    # the lettering: its colour comes from the model's own sheet (lettering.py)
+    "decal":    ((0.9, 0.9, 0.9), 0.5, 60, 0.02),
     "tyretext": ((0.3, 0.22, 0.14), 0.05, 10, 0.0),
 }
+INK = ("decal", "tyretext")
 GROUND = (0.46, 0.46, 0.44)
 
 
@@ -93,11 +96,12 @@ def load(path):
         elif tag == "B ":
             _, g, mat, det, n = l.split()
             n = int(n)
-            arr = np.array(" ".join(lines[i + 1:i + 1 + n]).split(), float).reshape(n, 6)
+            arr = np.array(" ".join(lines[i + 1:i + 1 + n]).split(), float).reshape(n, -1)   # 6, or 8 with u and v
             m["buckets"].append((g, mat, arr))
             i += 1 + n
             continue
         i += 1
+    m["sheets"] = lettering.read([l for l in lines if l[:2] in ("T ", "R ", "P ", "W ")])
     return m
 
 
@@ -151,12 +155,14 @@ def pose(m, steerDeg=12, crankDeg=30):
             return out
         return [(np.eye(3), np.zeros(3))]
 
-    P, N, M = [], [], []
+    P, N, M, UV = [], [], [], []
     for g, mat, arr in m["buckets"]:
         for R, t in xf(g):
             P.append(arr[:, :3] @ R.T + t)
-            N.append(arr[:, 3:] @ R.T)
+            N.append(arr[:, 3:6] @ R.T)
             M.extend([mat] * len(arr))
+            UV.append(arr[:, 6:8] if arr.shape[1] == 8 else np.zeros((len(arr), 2)))
+    m["UV"] = np.concatenate(UV)                 # as P and N
     P = np.concatenate(P); N = np.concatenate(N)
     # stand it on the floor, centred on its own footprint
     lo, hi = P.min(0), P.max(0)
@@ -302,9 +308,39 @@ def fit_camera(pts, target, az, el, w, h, fov, fill):
 
 
 # ---- a frame: raster, shadow, shade ----
-def gbuffer(T, TN, TM, cam, sun, ground_r, centre):
+def ink_over(T, TN, TM, TUV, names, mats, cam, zb, ib, bw):
+    """The lettering over what is behind it: rastered on its own, and kept where it is the
+    nearest thing and its sheet has ink there (the game's alpha test). Changes zb, ib and
+    bw in place; returns each pixel's ink colour (NaN where there is none)."""
+    colour = np.full(zb.shape + (3,), np.nan)
+    ink = np.nonzero(np.isin(TM, [i for i, k in enumerate(names) if k.split("@")[0] in INK]))[0]
+    if not len(ink):
+        return colour
+    # only what faces the camera: the far side's letters are not seen through the paint
+    c = T[ink].mean(1)
+    view = -cam["fwd"][None, :] if cam.get("ortho") else cam["eye"] - c
+    ink = ink[(TN[ink].sum(1) * view).sum(1) > 0]
+    zi, ii, bi = raster(T[ink], cam)
+    on = (ii >= 0) & (zi < zb)
+    t = ink[ii[on]]
+    uv = (TUV[t] * bi[on][..., None]).sum(1)
+    col, keep = np.zeros((len(t), 3)), np.zeros(len(t), bool)
+    for i in np.unique(TM[t]):
+        q = TM[t] == i
+        col[q], keep[q] = lettering.sample(mats[names[i]][4], uv[q])
+    ys, xs = (a[keep] for a in np.nonzero(on))
+    zb[ys, xs], ib[ys, xs], bw[ys, xs] = zi[ys, xs], t[keep], bi[ys, xs]
+    colour[ys, xs] = col[keep]
+    return colour
+
+
+def gbuffer(T, TN, TM, TUV, names, mats, cam, sun, ground_r, centre):
     h, w = cam["h"], cam["w"]
-    zb, ib, bw = raster(T, cam)
+    solid = ~np.isin(TM, [i for i, k in enumerate(names) if k.split("@")[0] in INK])
+    back = np.nonzero(solid)[0]
+    zb, ib, bw = raster(T[solid], cam)
+    ib[ib >= 0] = back[ib[ib >= 0]]
+    INKC = ink_over(T, TN, TM, TUV, names, mats, cam, zb, ib, bw)
     geo = ib >= 0
     # The floor is z = 0, solved per pixel rather than drawn: a quad big enough
     # to reach the horizon has corners behind the camera, and the rasteriser
@@ -333,7 +369,7 @@ def gbuffer(T, TN, TM, cam, sun, ground_r, centre):
     s_right = np.cross(s_fwd, [0, 0, 1.0]); s_right /= np.linalg.norm(s_right)
     s_up = np.cross(s_right, s_fwd)
     scam = dict(eye=s_eye, fwd=s_fwd, right=s_right, up=s_up, w=SW, h=SW, ortho=SW / (2 * ext))
-    szb, _, _ = raster(T, scam, attrs=False)
+    szb, _, _ = raster(T[solid], scam, attrs=False)
     hit = MID != -2
     pos = POS[hit]; nrm = NRM[hit]
     vdir = cam["eye"] - pos
@@ -350,7 +386,7 @@ def gbuffer(T, TN, TM, cam, sun, ground_r, centre):
             yi = np.clip((sy + dy).astype(int), 0, SW - 1)
             lit += sz <= szb[yi, xi] + bias
     lit /= 9
-    return dict(hit=hit, pos=pos, nrm=nrm, vdir=vdir, mid=MID[hit], lit=lit)
+    return dict(hit=hit, pos=pos, nrm=nrm, vdir=vdir, mid=MID[hit], lit=lit, ink=INKC[hit])
 
 
 def shade(gb, names, mats, cam, sun, centre, ground_r):
@@ -364,8 +400,10 @@ def shade(gb, names, mats, cam, sun, centre, ground_r):
     for i, k in enumerate(names):
         m = mid == i
         if m.any():
-            c, sp, ex, rf = mats[k]
+            c, sp, ex, rf = mats[k][:4]
             base[m] = c; spec[m] = sp; expo[m] = ex; refl[m] = rf
+    inked = ~np.isnan(gb["ink"][:, 0])
+    base[inked] = gb["ink"][inked]
     g = mid < 0
     base[g] = GROUND; spec[g] = 0.02; expo[g] = 4
     ndl = np.clip((nrm * sun).sum(1), 0, 1)
@@ -438,15 +476,20 @@ def annotate(im, labels, caption, W, H, label_px=None):
 def build_scene(spec, base_dir, cache, spin=0.0):
     names = list(MAT.keys())
     mats = dict(MAT)
-    T, TN, TM, items = [], [], [], []
+    T, TN, TM, TUV, items = [], [], [], [], []
     for md in spec["models"]:
         path = os.path.join(base_dir, md["file"])
         key = (path, md.get("steer", 12), md.get("crank", 30))
         if key not in cache:
             mdl = load(path)
             P, N, M, shift = pose(mdl, md.get("steer", 12), md.get("crank", 30))
-            cache[key] = (P, N, M, mdl["mats"], {k: v - shift for k, v in mdl["A"].items()})
-        P, N, M, own, anchors = cache[key]
+            cache[key] = (P, N, M, mdl["mats"], {k: v - shift for k, v in mdl["A"].items()}, mdl["UV"],
+                          {k: lettering.draw(s) for k, s in mdl["sheets"].items()})
+        P, N, M, own, anchors, UV, sheets = cache[key]
+        for k, tex in sheets.items():                # its lettering: a material of its own
+            if k + "@" + path not in mats:
+                mats[k + "@" + path] = MAT[k] + (tex,)
+                names.append(k + "@" + path)
         for k, c in own.items():
             if k not in mats:
                 mats[k] = (c, 0.08, 12, 0.02)
@@ -459,14 +502,19 @@ def build_scene(spec, base_dir, cache, spin=0.0):
                 names.append(mname)
         at = md.get("at", [0, 0])
         Pw, Nw = yawed(P, N, md.get("yaw", 0) + spin, at)
-        idx = np.array([names.index(mname if x == "paint" else x) for x in M[::3]])
+        own_name = {k: names.index(k) for k in set(M)}
+        own_name["paint"] = names.index(mname)
+        for k in sheets:
+            own_name[k] = names.index(k + "@" + path)
+        idx = np.array([own_name[x] for x in M[::3]])
         T.append(Pw.reshape(-1, 3, 3)); TN.append(Nw.reshape(-1, 3, 3)); TM.append(idx)
+        TUV.append(UV.reshape(-1, 3, 2))
         r = np.linalg.norm(P[:, :2], axis=1).max()
         a = math.radians(md.get("yaw", 0) + spin)
         Rz = np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1.0]])
         items.append(dict(at=at, r=r, top=P[:, 2].max(), label=md.get("label"), above=md.get("label_above", False), P=Pw,
                           anchors={k: Rz @ v + np.array([at[0], at[1], 0]) for k, v in anchors.items()}))
-    return np.concatenate(T), np.concatenate(TN), np.concatenate(TM), names, mats, items
+    return np.concatenate(T), np.concatenate(TN), np.concatenate(TM), np.concatenate(TUV), names, mats, items
 
 
 def render(spec, base_dir, out):
@@ -484,7 +532,7 @@ def render(spec, base_dir, out):
     step = (turn.get("degrees", 360) / frames) if turn else 0
 
     # frame the scene once, for every spin it will show
-    T, TN, TM, names, mats, items = build_scene(spec, base_dir, cache)
+    T, TN, TM, TUV, names, mats, items = build_scene(spec, base_dir, cache)
     pts = []
     for it in items:
         if turn:
@@ -508,8 +556,8 @@ def render(spec, base_dir, out):
     images = []
     for fi in range(frames):
         if fi:
-            T, TN, TM, names, mats, items = build_scene(spec, base_dir, cache, spin=fi * step)
-        gb = gbuffer(T, TN, TM, cam, sun, ground_r, centre)
+            T, TN, TM, TUV, names, mats, items = build_scene(spec, base_dir, cache, spin=fi * step)
+        gb = gbuffer(T, TN, TM, TUV, names, mats, cam, sun, ground_r, centre)
         img = shade(gb, names, mats, cam, sun, centre, ground_r)
         im = Image.fromarray((img * 255).astype(np.uint8)).resize((W, H), Image.LANCZOS)
         labels = []
@@ -546,14 +594,14 @@ def render_paints(spec, base_dir, out):
     az, el, fov = camspec.get("az", -90), camspec.get("el", 8), camspec.get("fov", 30)
     sun = np.array(spec.get("sun", [0.45, -0.35, 0.82]), float); sun /= np.linalg.norm(sun)
     one = dict(spec, models=[dict(ps["model"], paint=None)])
-    T, TN, TM, names, mats, items = build_scene(one, base_dir, {})
+    T, TN, TM, TUV, names, mats, items = build_scene(one, base_dir, {})
     P = items[0]["P"]
     lo, hi = P.min(0), P.max(0)
     centre = (lo + hi) / 2
     ground_r = max(hi[0] - lo[0], hi[1] - lo[1]) / 2 + 10
     target = np.array([centre[0], centre[1], (hi[2] - lo[2]) * 0.5])
     cam = look(target, az, el, fit_camera(P[::7], target, az, el, w, h, fov, camspec.get("fit", 0.82)), w, h, fov)
-    gb = gbuffer(T, TN, TM, cam, sun, ground_r, centre)
+    gb = gbuffer(T, TN, TM, TUV, names, mats, cam, sun, ground_r, centre)
     sheet = Image.new("RGB", (W, H), (205, 211, 220))
     d = None
     order = list(PALETTE)

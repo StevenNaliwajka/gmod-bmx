@@ -1,6 +1,7 @@
 # Competitive goals
 
-Written 2026-10-07 against `ec79df6` (main, 1.1.0, not yet on Steam).
+Written 2026-10-07 against `ec79df6` (main, 1.1.0). What has reached Steam since is in
+`CHANGELOG.md`, version by version.
 
 The competitor is **"Rideable Bicycles"** by luttje, Workshop item
 [3810718443](https://steamcommunity.com/sharedfiles/filedetails/?id=3810718443),
@@ -59,9 +60,9 @@ the skatebroad mod?", "HAPPY WHEELS", "trials HD", "motorbike").
 
 Every goal has been built and merged to `main`, and each doc ends with a
 `## Status (2026-10-07)` section saying what is done, partial and left. The
-offline suite went from 352 to 1128 tests, all passing. **None of it is on the
-Workshop**: the release rule still applies, and `CHANGELOG.md` / `BMX.Version`
-were left for the release.
+offline suite went from 352 to 1128 tests, all passing. It went to the
+Workshop with 1.2.0 (2026-10-08) and the versions after it; the release rule applies to
+every update.
 
 The repo was split during this work (another session, commit 3474ba1). The bot,
 games (SKATE, Trick Attack, Combo Mambo), scores and leaderboard now live in

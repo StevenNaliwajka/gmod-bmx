@@ -32,10 +32,11 @@
 if SERVER then AddCSLuaFile() end
 
 BMX = BMX or {}
-BMX.Version = "1.4.11"
+BMX.Version = "1.5.0"
 
 local SHARED = {
     "bmx/sh_config.lua",
+    "bmx/sh_lang.lua",        -- BMX.L and BMX.Tell: text in the player's own language; before anything that shows any
     "bmx/sh_settings.lua",    -- every player and admin setting, in one list (after sh_config: reads its defaults)
     "bmx/sh_permissions.lua", -- CAMI privileges and BMX.Can
     "bmx/sh_util.lua",
@@ -54,6 +55,7 @@ local SHARED = {
     "bmx/sh_scooter.lua",   -- the kick scooter (G24): its map, grinds and registration (needs sh_board's push)
     "bmx/sh_skates.lua",    -- inline skates (G25): the first WORN vehicle: the step, the grinds, the registration
     "bmx/sh_sound.lua",
+    "bmx/sh_effects.lua",   -- what a ride does to the ground: its kinds, and the landing/crash message (after sh_sound)
     "bmx/sh_bell.lua",      -- R on the ground rings the bell: the rule both realms judge by
     "bmx/sh_color.lua",     -- the palette and the ways to choose from it
     "bmx/sh_stance.lua",    -- seated / standing / attack: IK offsets (G21)
@@ -61,6 +63,7 @@ local SHARED = {
     "bmx/sh_menu.lua",      -- /bike: what the spawn window lists (after bikes and park)
     "bmx/sh_rental.lua",    -- the free bike rental machine (bmx_rental): after the menu it borrows from
     "bmx/sh_autoride.lua",  -- auto ride: O hands the bike to the trick bot's brain (BMX (Mode)) and back
+    "bmx/sh_guide.lua",     -- the controls and tricks a vehicle has, as data: the guide's content
 }
 
 local SERVER_FILES = {
@@ -112,6 +115,7 @@ local SERVER_FILES = {
 }
 
 local CLIENT_FILES = {
+    "bmx/lang/zh_cn.lua",   -- Simplified Chinese (a draft): the translations BMX.L looks up
     "bmx/cl_bikegeo.lua",   -- the bike model, built as triangles (pure Lua)
     "bmx/cl_geo_road.lua",   -- the road bike and the fixie, built the same way (docs/MODELS.md)
     "bmx/cl_geo_city.lua",   -- the city bike, built the same way (docs/MODELS.md)
@@ -119,16 +123,21 @@ local CLIENT_FILES = {
     "bmx/cl_geo_moto.lua",   -- the e-moto, the dirt bike and the moped, built the same way (docs/MODELS.md)
     "bmx/cl_geo_odd.lua",    -- the unicycle, the penny-farthing and the tandem, built the same way (docs/MODELS.md)
     "bmx/cl_geo_board.lua",  -- the skateboard, the kick scooter and the inline skates, built the same way (docs/MODELS.md)
+    "bmx/cl_livery.lua",    -- what is written on each vehicle's frame and tyres (pure Lua)
+    "bmx/cl_geo_kiosk.lua",  -- the bike rental kiosk, built the same way
     "bmx/cl_bikemesh.lua",  -- ...as IMeshes: materials, lighting, drawing
     "bmx/cl_view.lua",
     "bmx/cl_hud.lua",
+    "bmx/cl_trickhud.lua",  -- the trick chips, the combo strip and their three sounds: after cl_hud's fonts
     "bmx/cl_sound.lua",
     "bmx/cl_predict.lua",   -- G30: bmx_predict (display-only lead of the rider's own bike), bmx_latency_probe
     "bmx/cl_rider.lua",     -- after cl_view: it finds the rider's bike the same way
     "bmx/cl_gears.lua",     -- the shift keys, sent to the server (G09)
+    "bmx/cl_lock.lua",      -- the bike lock: on a locked vehicle, in the hand, in its picture (G13)
     "bmx/cl_oddbikes.lua",  -- the unicycle, the penny-farthing and the tandem, drawn in code (G13)
     "bmx/cl_motor.lua",     -- motor HUD lines, the whine and the engine note, the moto pose (G14, G15)
     "bmx/cl_passenger.lua", -- who is a passenger, how they sit, where their hands go (G11)
+    "bmx/cl_weapons.lua",   -- the board's, the skates' and the lock's pictures in the weapon selector
     "bmx/cl_board.lua",     -- the skateboard's drawing, rider pose and HUD (G23): after cl_rider
     "bmx/cl_scooter.lua",   -- the kick scooter's drawing and rider pose (G24): after cl_board, which it borrows from
     "bmx/cl_skates.lua",    -- the skates on the player's feet, the stride, the crossover turn (G25)
@@ -136,11 +145,14 @@ local CLIENT_FILES = {
     "bmx/cl_filmer.lua",    -- views through a bmx_filmer_cam (bmx_filmer_view)
     "bmx/cl_replay.lua",    -- the last 30 s, played back (bmx_replay)
     "bmx/cl_grind.lua",     -- sparks and the scrape while a bike grinds
+    "bmx/cl_effects.lua",   -- tyre marks, dust, landing puffs, crash debris
     "bmx/cl_tricks.lua",    -- the trick list overlay (bmx_tricks)
     "bmx/cl_report.lua",    -- bmx_report: a paste-able block for a bug report
     "bmx/cl_park.lua",      -- draws the park pieces
+    "bmx/cl_park_detail.lua", -- what they are built of: ply, screws, frames, joints, worn edges
     "bmx/cl_options.lua",   -- spawn menu > Options > BMX, built from BMX.Settings
     "bmx/cl_menu.lua",      -- the /bike window (bmx_menu)
+    "bmx/cl_kiosk.lua",     -- the rental kiosk itself (entities/bmx_rental): the cabinet and its face
     "bmx/cl_rental.lua",    -- the rental machine's window (its vehicle tabs)
 }
 

@@ -1,5 +1,9 @@
 # G23 -- Skateboard (the flagship)
 
+> **Shipped in 1.2.0** (Workshop, 2026-10-08) and in every version since; its headless cases run
+> green in CI on each push. The notes below are from the day it was built: "not merged", "not run"
+> and "nobody has seen it" were true then. What changed later is in `CHANGELOG.md`.
+
 **Competitor:** none. Their author stopped ("significantly harder to
 animate", "looks very janky"). Players ask for it on their page ("now whens
 the skatebroad mod?"). The skatepark maps their players ride (`hb_skatepark_v7`,

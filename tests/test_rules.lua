@@ -228,6 +228,33 @@ end)
 -- function and asks nothing itself: a paste went past every door below and the
 -- copy had no owner, so it was never counted and anybody could lock it.
 --------------------------------------------------------------------------
+T.test("rules: a bike bought in a shop is the buyer's: it counts to them and only they may lock it", function()
+    local sv = F.server()
+    local E, B = sv.env, sv.env.BMX
+    local buyer, other = looker(sv), sv:player("Other")
+    -- DarkRP's way (sh_createitems.lua): it makes and places the entity, then says who bought it
+    for i, class in ipairs({ "bmx_base", "bmx_road", "bmx_dirtbike", "bmx_scooter", "bmx_tandem" }) do
+        local ent = E.ents.Create(class)
+        T.ok(E.IsValid(ent), class .. " is a class a shop can create")
+        ent:SetPos(E.Vector(i * 200, 0, sv.world.groundZ + F.restHeight(sv)))
+        ent:Spawn()
+        E.hook.Run("playerBoughtCustomEntity", buyer, { ent = class }, ent, 500)
+        T.eq(ent.BMXOwner, buyer, class .. " is the buyer's")
+        T.eq(B.BikesOwnedBy(buyer), i, "and counts to them")
+        local ok, why = B.Lock.CanLock(ent, other)
+        T.ok(not ok and why:find("bike", 1, true), "another player may not lock it: " .. tostring(why))
+    end
+    set(sv, "bmx_max_per_player", 5)
+    T.ok(B.AtBikeLimit(buyer), "at the limit with what they bought")
+    T.ok(not B.AtBikeLimit(other), "nobody else is")
+    -- something else a shop sold is none of ours
+    local crate = E.ents.Create("prop_physics")
+    E.hook.Run("playerBoughtCustomEntity", buyer, {}, crate, 10)
+    T.eq(crate.BMXOwner, nil, "a crate is not ours to own")
+    T.eq(B.SetOwner(crate, buyer), false, "")
+    T.eq(#sv.errors, 0, table.concat(sv.errors, " | "))
+end)
+
 T.test("rules: a pasted bike goes through the limit and is the paster's", function()
     local sv = F.server()
     local E = sv.env

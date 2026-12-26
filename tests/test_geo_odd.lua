@@ -71,7 +71,10 @@ T.test("odd models: each kind is registered and builds at its registry size, in 
         for _, g in ipairs(M.order) do
             for _, b in ipairs(M.groups[g]) do
                 T.ok(#b.v > 0 and #b.v % 3 == 0, kind .. "/" .. g .. "/" .. b.mat .. " is whole triangles")
-                T.ok(b.mat ~= "tyretext" and b.mat ~= "decal", kind .. ": no BMX lettering or decal")
+                -- the wheels' lettering is dropped from all three; the tandem's frame carries its
+                -- own name (cl_livery.lua), the unicycle's and the penny's have nowhere for one
+                T.ok(b.mat ~= "tyretext", kind .. ": no lettering on its tyres")
+                T.ok(b.mat ~= "decal" or (kind == "tandem" and g == "frame"), kind .. "/" .. g .. ": no frame graphic")
                 for i = 1, #b.v, 3 do
                     local a, c, d = b.v[i], b.v[i + 1], b.v[i + 2]
                     for _, v in ipairs({ a, c, d }) do

@@ -1,8 +1,8 @@
 --[[--------------------------------------------------------------------------
     bmx/cl_geo_odd.lua
 
-    The models of the unicycle, the penny-farthing and the tandem, built in code (docs/MODELS.md).
-    Kinds: unicycle, penny, tandem.
+    The models of the unicycle, the penny-farthing and the tandem, built in code (docs/MODELS.md),
+    and of the bike lock. Kinds: unicycle, penny, tandem, ulock.
 
     All three are built in REAL inches (Source units at the vehicle's own registry
     size): the unicycle's wheel is a 20", the penny's a 52", the tandem's 700c. None
@@ -20,6 +20,9 @@
     TANDEM     a road/touring tandem, bike-shaped: DrawDetailed (cl_init.lua) draws it
                from frame/fork/bars/wheelF/wheelR/cranks/pedal and the layout's bb, bb2
                and gripS, with no drawer of its own.
+
+    And ULOCK, the bike lock (weapon_bmx_lock): one model for the lock in the hand, on
+    a locked vehicle and in its picture. cl_lock.lua places and draws it.
 ----------------------------------------------------------------------------]]
 
 BMX = BMX or {}
@@ -46,8 +49,7 @@ local X = V(1, 0, 0)
 -- SHARED HELPERS
 --------------------------------------------------------------------------
 
--- Drop the sidewall-lettering band the shared wheel adds (its texture reads
--- "STREET SKINWALL 20 x 2.30", which is the BMX's tyre, not these).
+-- Drop the sidewall-lettering band the shared wheel adds: these tyres are plain.
 local function dropRole(M, group, role)
     local g = M.groups[group]
     if not g then return end
@@ -1031,6 +1033,7 @@ local function buildTandem(opt)
     tube(bb2, add(lug2, mul(sd2, 0.3)), 0.62)                 -- stoker's seat tube
     local mid0, mid1 = onST(bb1, sd1, lugZ - 1.3), onST(bb2, sd2, lugZ - 0.6)
     tube(mid0, mid1, 0.58)                                    -- the mid top tube
+    G.parts.decalTube(M, "frame", { mid0, mid1 }, { r = 0.58 }, 0.2, 0.62)   -- ...the tandem's name on it
     tube(bb1, bb2, 0.74)                                      -- the boom
     tube(latHead, bb2, 0.52)                                  -- the direct lateral
     -- the bottom bracket shells: the captain's eccentric, the stoker's plain
@@ -1430,3 +1433,66 @@ local function buildTandem(opt)
 end
 
 G.RegisterKind("tandem", function(opt) return tidy(buildTandem(opt)) end)
+
+--------------------------------------------------------------------------
+-- THE BIKE LOCK: a U-lock at a real one's size. A coated steel shackle, and a yellow
+-- crossbar across its open end with a black sleeve, black end caps and the key's barrel
+-- in one end. One group, "lock". Its own space: the origin at the crossbar's middle, y
+-- along the crossbar, z up the legs to the bend. LOCK is what the placing
+-- (cl_lock.lua), the tests and the stand-in drawing measure from.
+--------------------------------------------------------------------------
+G.ULock = {
+    half   = 3.3,        -- a leg's middle from the lock's middle
+    leg    = 7.5,        -- the legs' straight length, from the crossbar's middle
+    r      = 0.42,       -- the shackle's radius, its coating on
+    barR   = 0.8,        -- the crossbar's radius
+    barEnd = 4.8,        -- the crossbar's end from its middle
+}
+
+local function buildULock()
+    local S = G.ULock
+    local M = Pm.newModel()
+    -- the shackle: up one leg, round the bend, down the other
+    local pts = { V(0, S.half, -0.2) }
+    for i = 0, 6 do pts[#pts + 1] = V(0, S.half, 0.5 + (S.leg - 0.5) * i / 6) end
+    for i = 1, 27 do
+        local a = pi * i / 28
+        pts[#pts + 1] = V(0, S.half * cos(a), S.leg + S.half * sin(a))
+    end
+    for i = 6, 0, -1 do pts[#pts + 1] = V(0, -S.half, 0.5 + (S.leg - 0.5) * i / 6) end
+    pts[#pts + 1] = V(0, -S.half, -0.2)
+    sweep(M:bucket("lock", "steel"), pts, S.r, 18, { up = X })
+    -- the crossbar, end to end, its edges eased
+    local e, R = S.barEnd, S.barR
+    local cap0 = 0.75                                -- the end caps' length
+    lathe(M:bucket("lock", "paint"), {
+        { R - 0.05, -(e - cap0), true }, { R - 0.05, e - cap0, true } }, V(0, 0, 0), Y, 28)
+    local K = M:bucket("lock", "black")
+    for _, s in ipairs({ 1, -1 }) do
+        lathe(K, { { R, 0, true }, { R, cap0 - 0.18 }, { R - 0.06, cap0 - 0.05 }, { R - 0.2, cap0 }, { 0, cap0, true } },
+            V(0, s * (e - cap0), 0), V(0, s, 0), 28)
+        lathe(K, { { 0, 0, true }, { R, 0, true } }, V(0, s * (e - cap0), 0), V(0, -s, 0), 28)
+        -- a collar where the leg goes into the crossbar
+        lathe(K, { { S.r + 0.24, 0, true }, { S.r + 0.24, R + 0.12, true }, { S.r + 0.1, R + 0.24 }, { S.r, R + 0.24, true } },
+            V(0, s * S.half, 0), Z, 20)
+    end
+    -- the rubber sleeve round its middle, ribbed
+    local prof = { { R - 0.05, -1.5, true }, { R + 0.03, -1.5, true } }
+    for i = 0, 6 do
+        local h = -1.35 + i * 0.45
+        prof[#prof + 1] = { R + 0.03, h - 0.12 }
+        prof[#prof + 1] = { R + 0.09, h }
+        prof[#prof + 1] = { R + 0.03, h + 0.12 }
+    end
+    prof[#prof + 1] = { R + 0.03, 1.5, true }
+    prof[#prof + 1] = { R - 0.05, 1.5, true }
+    lathe(M:bucket("lock", "rubber"), prof, V(0, 0, 0), Y, 28)
+    -- the key's barrel in one end: a brushed disc, its keyway across it
+    local A = M:bucket("lock", "alloy")
+    lathe(A, { { 0.46, 0, true }, { 0.46, 0.07 }, { 0.4, 0.11, true }, { 0, 0.11, true } }, V(0, e, 0), Y, 24)
+    box(M:bucket("lock", "black", true), V(0, e + 0.11, 0), V(0.05, 0, 0), V(0, 0.015, 0), V(0, 0, 0.27))
+    M.layout = { half = S.half, leg = S.leg }
+    return M
+end
+
+G.RegisterKind("ulock", function() return tidy(buildULock()) end)

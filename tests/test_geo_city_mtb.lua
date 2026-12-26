@@ -29,7 +29,7 @@ local function geo()
 end
 
 local G = geo()
-local KINDS = { "city", "dh", "ebike", "twinlink", "fourbar", "highpivot" }
+local KINDS = { "city", "dh", "ebike", "twinlink", "fourbar", "highpivot", "trail" }
 -- the downhill bikes other than the Downhill Bike: the same builder, other frames
 local DH_FRAMES = { "twinlink", "fourbar", "highpivot" }
 
@@ -145,7 +145,7 @@ T.test("geo city/mtb: the layout has every anchor the drawing and the rider use"
 end)
 
 T.test("geo city/mtb: the saddle's top is where the rider sits", function()
-    local role = { city = "leather", dh = "seat", ebike = "seat", twinlink = "seat", fourbar = "seat", highpivot = "seat" }
+    local role = { city = "leather", dh = "seat", ebike = "seat", twinlink = "seat", fourbar = "seat", highpivot = "seat", trail = "seat" }
     for _, kind in ipairs(KINDS) do
         local seat = opts[kind].seat
         local want = { seat[1] - 0.5, 0, seat[3] + 2.0 }
@@ -462,4 +462,73 @@ T.test("geo ebike: a motor round the bottom bracket, the battery in the down tub
         if t > 0.25 and t < 0.75 then batt = batt + 1 end
     end, function(bk) return bk.mat == "black" end)
     T.ok(batt > 300, "the battery's cover along the down tube: " .. batt)
+end)
+
+-- THE TRAIL BIKE is a hardtail: a fork that slides, and nothing behind it that moves.
+T.test("geo trail: a rigid rear end, a single-crown fork that slides clear of the crown, and no part through another", function()
+    local M = built.trail
+    local L, st, R = M.layout, G.Stats(M), opts.trail.radius
+    T.ok(L.swingPivot == nil and L.shock == nil and L.links == nil and st.swingarm == nil, "no rear suspension")
+    for _, s in ipairs({ 1, -1 }) do
+        T.ok(nearest(M, "frame", { L.rear[1], 3.0 * s, L.rear[3] }) < 1.0, "a dropout on the frame, side " .. s)
+        T.ok(nearest(M, "forkLower", { L.front[1], 2.7 * s, L.front[3] }) < 1.0, "the front axle is in the lowers, side " .. s)
+    end
+    T.between(L.forkSlide, 4, 5.5, "a trail fork's travel: less than a downhill one's 6")
+    -- at full travel the lowers stay under the crown, and the tyre clear of it
+    local s = L.steer
+    local function along(p) return (p[1] - L.front[1]) * s[1] + p[2] * s[2] + (p[3] - L.front[3]) * s[3] end
+    local lowTop, crownLo, crownHi = -math.huge, math.huge, -math.huge
+    each(M, "forkLower", function(v) lowTop = math.max(lowTop, along(v.p)) end)
+    each(M, "fork", function(v)
+        if math.abs(v.p[2]) > 1.5 then crownLo, crownHi = math.min(crownLo, along(v.p)), math.max(crownHi, along(v.p)) end
+    end, function(b) return b.mat == "black" end)
+    T.ok(lowTop + L.forkSlide < crownLo, "fully compressed, the lowers miss the crown: " .. lowTop .. " + " .. L.forkSlide .. " < " .. crownLo)
+    T.ok(crownLo - L.forkSlide > R + 0.4, "fully compressed, the tyre misses the crown")
+    T.ok(crownHi - crownLo < 2.5, "one crown, not two: " .. crownLo .. ".." .. crownHi)
+    -- the tyre (casing and knobs) inside the stays, the bridge and the arch
+    local function clear(group, axle, what)
+        local worst, at = math.huge, nil
+        each(M, group, function(v)
+            local r = math.sqrt((v.p[1] - axle[1]) ^ 2 + (v.p[3] - axle[3]) ^ 2)
+            if r > R - 1.6 and r < R + 0.35 then
+                local half = 2.35 / 2 * math.sqrt(math.max(0, 1 - ((r - (R - 1.0)) / 1.05) ^ 2)) + 0.05
+                local d = math.abs(v.p[2]) - half
+                if d < worst then worst, at = d, v.p end
+            elseif r <= R and math.abs(v.p[2]) < 0.6 and r > R * 0.5 then worst, at = -1, v.p end
+        end)
+        T.ok(worst > 0.1, string.format("%s: %.2f from the tyre, at %.1f %.1f %.1f", what, worst, at and at[1] or 0, at and at[2] or 0, at and at[3] or 0))
+    end
+    clear("frame", L.rear, "the frame")
+    clear("forkLower", L.front, "the lowers")
+    -- the chainstay passes inside the ring, which turns
+    local inner = math.huge
+    each(M, "frame", function(v)
+        local r = math.sqrt((v.p[1] - L.bb[1]) ^ 2 + (v.p[3] - L.bb[3]) ^ 2)
+        if r > 1.2 and r < 2.7 and v.p[2] < 0 then inner = math.min(inner, v.p[2]) end
+    end, function(b) return b.mat == "paint" end)
+    T.ok(inner > -1.78, "the stay on the right is inside the chainring: " .. inner)
+end)
+
+T.test("geo trail: the cassette and the ring are the gears it is registered with", function()
+    local d = defOf("trail")
+    local M = built.trail
+    -- each cog's radius, read off the steel of the rear wheel plane by plane
+    local rings = {}
+    each(M, "wheelR", function(v)
+        if v.p[2] < -1.2 then
+            local y = math.floor(v.p[2] / 0.16 + 0.5)
+            rings[y] = math.max(rings[y] or 0, math.sqrt(v.p[1] ^ 2 + v.p[3] ^ 2))
+        end
+    end, function(b) return b.mat == "steel" end)
+    local radii = {}
+    for _, r in pairs(rings) do if r < 3.2 then radii[#radii + 1] = r end end
+    table.sort(radii, function(a, b) return a > b end)
+    T.eq(#radii, #d.gears.ratios, "a cog for each gear")
+    local ring = 0
+    each(M, "cranks", function(v)
+        if v.p[2] < -1.75 and v.p[2] > -1.86 then ring = math.max(ring, math.sqrt((v.p[1] - M.layout.bb[1]) ^ 2 + (v.p[3] - M.layout.bb[3]) ^ 2)) end
+    end, function(b) return b.mat == "black" end)
+    for i, ratio in ipairs(d.gears.ratios) do
+        T.near((ring / radii[i]) / ratio, 1, 0.12, string.format("gear %d: %.2f drawn, %.2f ridden", i, ring / radii[i], ratio))
+    end
 end)

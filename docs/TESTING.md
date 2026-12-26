@@ -161,6 +161,9 @@ What the shim gives the tests:
   both, and hull traces sweep their box the way the engine's do. The plant does
   not collide with the boxes: a grind places the bike itself, and that
   placement is what is tested.
+- **The gamemode's and the map's suites**: both boot this addon, so CI's `mode-and-map` job
+  runs them on every commit here (`tools/test-siblings.sh`; a warning, not a block). On a PC:
+  `MODE_DIR=../gmod-bmx-mode MAP_DIR=../petopia_bmx_fall tools/test-siblings.sh`.
 - **A cost meter**: `tests/test_perf.lua` counts the traces one physics
   substep makes in every state (parked, riding, in the air, grinding) and the
   model draws one bike costs a frame near, mid and far, and fails when a
@@ -179,17 +182,22 @@ Which file covers what, for the newer parts:
 | `test_air_assist.lua` | air control off vert ramps (G06): the launch classifier on synthetic normals, the turn about the ramp face's normal settling on a half turn, the landing aim, the spine finder on a made-up profile and the transfer on the plant, scoring, `bmx_air_assist`. Headless twins: `vert_turnaround`, `spine_transfer` (park pieces) |
 | `test_nose_manual.lua` | weight forward and the nose manual (G02): the LMB / Ctrl / `bmx_lmb_mode` decode through the real `StartCommand`, the IK lean, a nose manual held over 2 s on the plant without flipping, W / S trim, the convar gate, pay by the second and chaining in a combo. Headless twin: `nose_manual_holds` |
 | `test_combo.lua` | combos (`sv_combo.lua`): the bonus, the grace, a bail, a manual or grind holding one open, the HUD, and the variety rule (`bmx_combo_variety`, `Combo.repeats`): a repeat adding all, 3/4, 1/2, 1/4 and then nothing to the chain or the multiplier while still paying its own points, ten backflips against ten different tricks, grind-manual-grind, what `BMX_ComboBanked` carries, and the old rule at 0. The farms it closes are ridden end to end in `test_skates.lua` (jumping on the spot), `test_unicycle.lua` (hopping on the spot) and `test_board_flips.lua` (flat-ground kickflips) |
+| `test_effects.lua` | the riding effects: a mark under the wheel that slides and as wide as its tyre (every model built), no gaps on a curve, the 256-quad and 160-particle caps, the fade, nothing out of sight or past 1500 units, emitters let go, `bmx_effects 0`; every vehicle's drawing says what its wheels stand on; the server's sliding-wheel bits and its landing and crash message |
 | `test_perf.lua` | the trace and draw budgets |
 | `test_perf_client.lua` | the client frame's budgets: SetupBones a frame for a BMX rider pedalling, a scooter and a board rider standing, a skater; bone lookups and Vectors; the shock spring's Vectors per ring; a ready model remembered and forgotten when it must be |
 | `test_platform.lua` | the vehicle platform (G22): `RegisterVehicle` validation (a 4-wheel board and a 1-wheel unicycle accepted, every bad field refused), input maps, the Vehicles settings and their spawn doors, and the hidden 4-wheel test cart driving forward with no balance mode. The headless twin is `test_cart_drives` |
+| `test_trail.lua` | the trail bike: its gears are the road bike's moved down one, it out-climbs and out-hops every downhill bike and lands less than any of them; drawn, a hardtail's frame stays on its rear axle while the fork alone takes up the front wheel's travel |
+| `test_livery.lua` | what is written on each vehicle: a livery of its own, a tyre size that is its wheel's, no mirrored word, every graphic a hair above its surface with nothing over it |
 | `test_road.lua` | the road bike and the gear model (G09): the `gears` field's rejections, the cadence band, shifting through the real wire, top speed (~1.6x the BMX) and cadence on the plant, the x1.5 score. Every riding headless case also runs as `<case>@road` |
 | `test_fixie.lua` | the fixed gear (G10): the cranks locked to the wheel while coasting, the legs' drag, a skid stop under 8 m, LMB through the usercmd decode, fakie and trackstand scored. Headless: `fixie_skid_stop`, and `<case>@fixie` |
 | `test_passenger.lua` | the seat registry, boarding, mass and the weight couple, the crash that takes both (a hook for each), the child seat, the client's view of a passenger. Headless: `passenger_mount_and_crash` (a second bot) |
 | `test_unicycle.lua` | the unicycle (G13): the registry's new vocabulary (one wheel, `reverse`, `drawer`, seat `pedals`) accepted and refused, a rider on a scripted assist controller holding it for 10 s standing and riding, the assist deciding whether it stands without one (and monotonically, at any inertia), S as the backwards pedal, the mouse's twist through the usercmd, idle and hop scored, the stand holding it parked, the fall and the ragdoll, the drawing. Headless: `unicycle_balances` |
 | `test_oddbikes.lua` | the penny-farthing, the tandem and the DH bike (G13): the two wheel sizes and the hull built from them, the header at 15 mph on a full front brake (forward, with the rear wheel off the ground first) and not on half a pull, the tandem's torque as the sum of two riders' (and the stoker's keys read for nothing else), the DH's drop against a BMX's and its sag under the step limit; the twin-link, four-bar and high-pivot DH bikes held to the same rules, each landing a 4 m drop, and their linkages drawn joined through the travel (client). Headless: `penny_header`, `tandem_rides`, `dh_lands_drop` |
 | `test_rack_lock.lua` | the bike rack and the bike lock (G13): what a carrier is, capacity two and a third refused with a reason, the welds and their release (E on the bike, E on the rack, the rack removed), and the lock's permission logic (owner, "BMX - Unlock Any Lock", CAMI, the console), mount, physgun, tool gun and boarding refused to a stranger, the weapon's clicks. The shim records constraints (`constraint.Weld`, `NoCollide`, `game.GetWorld`) rather than simulating them |
+| `test_lock.lua` | the bike lock as it is seen (1.5.0): on every vehicle that can be locked, measured against the triangles the client draws (`lib/lockfit.lua`): clear of the tyres, the cranks and the ground, through nothing, lying on its anchor, the frame (and the wheel) inside the closed lock; drawn on boards and scooters too, with the models off, in the hand, in first person and on the ground |
+| `test_kiosk.lua` | the bike rental kiosk as it is seen (1.5.0): the cabinet closes over the vending machine that is its collision, on every side; it stays within 8 units a side of it, so a row 70 apart has room; the old model is never drawn; the header's words, and a picture behind the glass for every vehicle the window rents, inside the glass and over no other, read one at a time |
 | `test_citybike.lua` | the city bike (G12) and the basket on the plant with real props: kept at 10 mph for 20 m, thrown out by a hop, a crash or a fall. Headless: `basket_keeps_prop`, and `<case>@city` |
-| `test_body_clip.lua` | every part of every rider's body against the vehicle and against the rest of the body (1.4.0). kleiner's real skeleton (`lib/skeleton_real.lua`) with his body as capsules measured off his own mesh (`tools/rider/studio/capsules.py`, `data/body_capsules_kleiner.lua`), every vehicle's built model as the triangles it was drawn with that frame, and the exact distance between them (`lib/bodyclip.lua`), through each vehicle's motion: a whole pedal stroke seated, standing and in attack, full lock, the hop, a landing, every style pose, with a passenger or a stoker where there is a seat for one; the board's pushes, carves, ollie, grabs, manuals and flips, regular and goofy; the scooter's kicks; the skates. What is allowed is listed with why (a fist round its grip, a foot on its pedal or deck, the hips on the saddle). Today's clips are in `data/body_clip_known.lua` (243; 637 on 1.3.9, nearly all in style poses): one that is new, or deeper, fails. `BMX_CLIP_REPORT=1` rewrites the list for the vehicles run, `BMX_CLIP_STRICT=1` fails on any clip, `BMX_CLIP_SHOTS=dir` writes studio JSON to draw kleiner where the test saw him. About 3 1/4 minutes |
+| `test_body_clip.lua` | every part of every rider's body against the vehicle and against the rest of the body (1.4.0). kleiner's real skeleton (`lib/skeleton_real.lua`) with his body as capsules measured off his own mesh (`tools/rider/studio/capsules.py`, `data/body_capsules_kleiner.lua`), every vehicle's built model as the triangles it was drawn with that frame, and the exact distance between them (`lib/bodyclip.lua`), through each vehicle's motion: a whole pedal stroke seated, standing and in attack, full lock, the hop, a landing, every style pose, with a passenger or a stoker where there is a seat for one; the board's pushes, carves, ollie, grabs, manuals and flips, regular and goofy; the scooter's kicks; the skates. What is allowed is listed with why (a fist round its grip, a foot on its pedal or deck, the hips on the saddle). Today's clips are in `data/body_clip_known.lua` (295; 637 on 1.3.9, nearly all in style poses): one that is new, or deeper, fails, and so does one that is fixed (by more than 0.1) and still listed, so it cannot come back unseen. The list keeps each clip's deepest shot only, so the trail bike is also held to none at all outside the style poses (`CLEAN`). Each ride walks named tables in one order (`inOrder`): LuaJIT's own order changes from process to process, and a clip near the tolerance came and went with it. `BMX_CLIP_REPORT=1` rewrites the list for the vehicles run, `BMX_CLIP_STRICT=1` fails on any clip, `BMX_CLIP_SHOTS=dir` writes studio JSON to draw kleiner where the test saw him. About 3 1/4 minutes |
 | `test_lifelike.lua` | the rider's joint angles held to what real riders do (1.4.0): the board's cruise, the ollie's crouch, pop, tuck and landing, a push, the grabs, a BMX seated, standing and in attack, each measured as `tools/rider/angles.py` measures footage, against `data/reference_angles.lua` (MediaPipe's pose model over CC-licensed clips of real riders: how it was made, and the sources) |
 | `test_skates_ping.lua` | the skates' client prediction under a real ping (G25, G30), on `lib/netsim.lua`: a server and a client realm against each other over a link with delay, jitter and loss, the engine's restore-and-predict-again loop on the client, the same stand-in for its movement on both ends. Straight, carve, jump, T-stop, a grind (balanced with A / D from the HUD meter, popped and ridden off the end), a backslide, a ledge, a bail with and without a ragdoll, and the weapon switch on and off, measured as the client's picture against the server's for each command, every correction's jump, and whether both agreed the skater was on a rail. A bike under the same link is the baseline. `BMX_PING_REPORT=1` prints the whole table at 50, 100 and 200 ms |
 
@@ -474,6 +482,23 @@ the saddle; BMX.* hooks are now left alone.
 straight line and fills docs/TUNING.md's latency table: `net_fakelag` 0 / 50 / 100 / 150
 with `bmx_predict` 0 and 1, eight taps of D each.
 
+**Reading the two runs of 2026-12-22** (morning 06:41, evening 17:41, both on 1.4.11), judged
+against the baseline recorded that evening. Three kinds of failure:
+
+- *Server ms/s* (city, mini, unicycle; the evening only). The box, not the code: nothing the
+  server runs changed between them, and the scene with nothing spawned cost 1.57 ms/s against
+  0.80. The judge now says so in a note (the failure stands: run it again), and
+  `tests/test_perf.lua` holds the same work to a budget in Lua instructions, which no box changes.
+- *A hand 7-8 u off for one frame at 30 fps* (city and fixie every run, the dirt bike once; 1.4.6
+  does it too). Always one frame, always in the first pass, always one hand: the likely cause is
+  the detailed model finishing mid-ride, whose grips were 5-9 u from the stand-in's on just these
+  bikes, and the hand easing across. The stand-in now has the model's grips
+  (`BMX.StandInGrips`, held by `tests/test_contacts.lua`), and the sweep's note names the drawing
+  the targets came from. **Not yet confirmed on the GPU client.**
+- *First-ride frames of 17-21 ms* (city, penny). Each had a 2-8 ms model-build slice beside the
+  first pose: the slice was taken before the pose asked for quiet. The frame a player gets on now
+  has none (`BM.SliceBudget`). **Not yet confirmed on the GPU client.**
+
 ### What a client frame costs
 
 Players feel the client's frame rate, and nothing on a dedicated server runs the
@@ -695,6 +720,14 @@ means "I could not measure the bike" is a pipeline people learn to ignore.
 `tools/server/install-server-tools.sh` puts `bmx-test` and its RCON client on
 the box, and `install.sh` runs it on every deploy so the harness and the code
 under test are always the same commit.
+
+### The HUD, as pictures
+
+`tools/hud/render.py` paints the trick strip and the guide at 1280x720 and 1920x1080
+(`--size` for others) without a game: it boots the real client files in the test shim,
+records one frame's draw calls and paints them over a bright sky and pale concrete. A test
+asks the same recording whether anything leaves the screen (`tests/lib/hud.lua`,
+`tests/test_trickhud.lua`). The letters are not the game's font, so look once in game too.
 
 ### In CI
 

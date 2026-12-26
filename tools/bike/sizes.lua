@@ -11,6 +11,7 @@ return {
     twinlink = { wheelbase = 45, radius = 13.5, seat = { -12.1, 0, 20.75 }, restLength = 14 },
     fourbar  = { wheelbase = 48, radius = 14.5, seat = { -12.9, 0, 22.15 }, restLength = 15 },
     highpivot = { wheelbase = 47, radius = 13.5, seat = { -12.65, 0, 21.7 }, restLength = 17 },
+    trail    = { wheelbase = 46, radius = 14.5, seat = { -12.4, 0, 21.2 }, restLength = 12.5 },
     ebike    = { wheelbase = 44, radius = 11.5, seat = { -11.85, 0, 20.3 } },
     tandem   = { wheelbase = 70, radius = 13,   seat = { 9, 0, 22 }, extra = { stoker = { -18, 0, 22 } } },
     emoto    = { wheelbase = 48, radius = 12.5, seat = { -12.9, 0, 22.2 }, restLength = 10.5 },

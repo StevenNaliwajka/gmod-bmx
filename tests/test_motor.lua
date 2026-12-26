@@ -1151,7 +1151,7 @@ T.test("sound: a motor vehicle plays its loop at the networked rpm, and a BMX pl
     local buzz = patch(E.BMX.Sounds.engine2t.path)
     T.ok(not buzz or not buzz.playing, "a moped being pedalled has no engine note yet")
     m:SetRpm(3000)
-    cl:run(0.3)
+    cl:run(0.8)                 -- its start is heard first (test_contact_sounds.lua), then the loop
     buzz = patch(E.BMX.Sounds.engine2t.path)
     T.ok(buzz and buzz.playing, "and once it has caught, the two-stroke plays")
 end)

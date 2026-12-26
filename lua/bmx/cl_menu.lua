@@ -13,6 +13,7 @@
 ----------------------------------------------------------------------------]]
 
 local M = BMX.Menu
+local L = BMX.L             -- the catalogue is English; it is translated as it is shown
 
 local COL = {
     bg     = Color(24, 28, 34, 245),
@@ -49,19 +50,8 @@ end
 -- Wrap `text` to fit `w` pixels in `font`, at most `lines` lines.
 local function wrap(text, font, w, lines)
     surface.SetFont(font)
-    local out, line = {}, ""
-    for word in text:gmatch("%S+") do
-        local try = line == "" and word or (line .. " " .. word)
-        if surface.GetTextSize(try) > w and line ~= "" then
-            out[#out + 1] = line
-            line = word
-            if #out == lines then return table.concat(out, "\n") end
-        else
-            line = try
-        end
-    end
-    if line ~= "" and #out < lines then out[#out + 1] = line end
-    return table.concat(out, "\n")
+    local out = BMX.WrapText(text, font, w, function(_, s) return (surface.GetTextSize(s)) end)
+    return table.concat(out, "\n", 1, math.min(lines, #out))
 end
 
 -- `pick(id)` is what a click does; the /bike window spawns, the rental machine
@@ -73,10 +63,10 @@ local function vehicleTab(sheet, sec, frame, pick)
     grid:SetSpaceX(8)
     grid:SetSpaceY(8)
     for _, it in ipairs(sec.items) do
-        local b = flatButton(grid, it.name)
+        local b = flatButton(grid, L(it.name))
         b:SetSize(300, 92)
         b.TextX = 92
-        b.Info = wrap(it.info, "BMX.MenuInfo", 196, 2)
+        b.Info = wrap(L(it.info), "BMX.MenuInfo", 196, 2)
         if it.icon then
             local img = vgui.Create("DImage", b)
             img:SetPos(10, 10)
@@ -84,7 +74,7 @@ local function vehicleTab(sheet, sec, frame, pick)
             img:SetImage(it.icon)
             img:SetMouseInputEnabled(false)
         end
-        b:SetTooltip(it.info)
+        b:SetTooltip(L(it.info))
         b.BMXVehicleId = it.id          -- pointed at: its model is built (BMX.ModelIntent)
         b.DoClick = function()
             if pick then pick(it.id) else RunConsoleCommand("bmx_spawn", it.id) end
@@ -104,7 +94,7 @@ local function parkTab(sheet, sec)
     hint:DockMargin(4, 0, 4, 6)
     hint:SetFont("BMX.MenuInfo")
     hint:SetTextColor(COL.dim)
-    hint:SetText("Look where you want it, then click. Ramps face the way you look. Z undoes.")
+    hint:SetText(L("Look where you want it, then click. Ramps face the way you look. Z undoes."))
     for _, it in ipairs(sec.items) do
         local row = scroll:Add("DPanel")
         row:Dock(TOP)
@@ -124,9 +114,9 @@ local function parkTab(sheet, sec)
         name:SetWide(170)
         name:SetFont("BMX.MenuItem")
         name:SetTextColor(COL.text)
-        name:SetText(it.name)
+        name:SetText(L(it.name))
 
-        local go = flatButton(row, "Spawn", "BMX.MenuInfo")
+        local go = flatButton(row, L("Spawn"), "BMX.MenuInfo")
         go:Dock(RIGHT)
         go:DockMargin(0, 12, 6, 12)
         go:SetWide(80)
@@ -135,7 +125,7 @@ local function parkTab(sheet, sec)
         size:Dock(RIGHT)
         size:DockMargin(0, 16, 8, 16)
         size:SetWide(90)
-        for i, s in ipairs(BMX.Park.SIZES) do size:AddChoice(s.name, i, i == 2) end
+        for i, s in ipairs(BMX.Park.SIZES) do size:AddChoice(L(s.name), i, i == 2) end
 
         local variant
         if it.variants then
@@ -143,7 +133,7 @@ local function parkTab(sheet, sec)
             variant:Dock(RIGHT)
             variant:DockMargin(0, 16, 8, 16)
             variant:SetWide(130)
-            for i, v in ipairs(it.variants) do variant:AddChoice(v, i, i == 1) end
+            for i, v in ipairs(it.variants) do variant:AddChoice(L(v), i, i == 1) end
         end
 
         -- The picture follows the size and variant picked, as the Q menu's do.
@@ -184,7 +174,7 @@ function M.Open()
         surface.SetDrawColor(COL.accent)
         surface.DrawRect(0, 0, w, 3)
         draw.SimpleText("BMX", "BMX.MenuTitle", 14, 12, COL.text)
-        draw.SimpleText("pick something to spawn", "BMX.MenuInfo", 72, 18, COL.dim)
+        draw.SimpleText(L("pick something to spawn"), "BMX.MenuInfo", 72, 18, COL.dim)
     end
 
     local sheet = vgui.Create("DPropertySheet", f)
@@ -193,23 +183,37 @@ function M.Open()
     sheet.Paint = nil
     for _, sec in ipairs(M.Catalog()) do
         local panel = sec.kind == "park" and parkTab(sheet, sec) or vehicleTab(sheet, sec, f)
-        sheet:AddSheet(sec.title, panel)
+        sheet:AddSheet(L(sec.title), panel)
     end
 
     -- AUTO RIDE (sh_autoride.lua), from here as well as O: the bike rides
     -- itself, the way the trick bot does. Off the bike the server says so.
     local on = BMX.AutoRide and BMX.AutoRide.Active(LocalPlayer())
-    local ar = flatButton(f, on and "Stop auto ride" or "Auto ride", "BMX.MenuInfo")
+    local ar = flatButton(f, on and L("Stop auto ride") or L("Auto ride"), "BMX.MenuInfo")
     ar:SetSize(120, 24)
     ar:SetPos(f:GetWide() - 120 - 110, 8)
-    ar:SetTooltip("The bike rides itself round the park and does tricks, the way the trick bot does. "
-        .. "O, or any ride key, gives you the bars back.")
+    ar:SetTooltip(L("The bike rides itself round the park and does tricks, the way the trick bot does. "
+        .. "O, or any ride key, gives you the bars back."))
     ar.DoClick = function()
         RunConsoleCommand("bmx_autoride")
         surface.PlaySound("ui/buttonclick.wav")
         f:Close()
     end
+
+    -- HOW TO RIDE IT: the controls and tricks of what you are on (cl_tricks.lua).
+    local gd = flatButton(f, L("Controls"), "BMX.MenuInfo")
+    gd:SetSize(120, 24)
+    gd:SetPos(f:GetWide() - 120 - 110 - 128, 8)
+    gd:SetTooltip(L("The controls and tricks of the vehicle you are on. /guide in chat opens it too."))
+    gd.DoClick = function()
+        BMX.GuideShow(true)
+        surface.PlaySound("ui/buttonclick.wav")
+        f:Close()
+    end
 end
 
+BMX.LangPhrase("BMX Park", "BMX Park")     -- what Z says it undid (sv_menu.lua)
+
 net.Receive(M.NET_OPEN, function() M.Open() end)
+net.Receive(M.NET_GUIDE, function() BMX.GuideShow(not BMX.TricksOverlayVisible()) end)
 concommand.Add("bmx_menu", function() M.Open() end)

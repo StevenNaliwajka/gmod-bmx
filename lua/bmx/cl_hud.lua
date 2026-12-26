@@ -13,6 +13,7 @@
 ----------------------------------------------------------------------------]]
 
 BMX = BMX or {}
+local L = BMX.L
 
 CreateClientConVar("bmx_debug", "0", true, true,
     "Stream this bike's simulation state from the server and draw the tuning overlay.")
@@ -26,6 +27,22 @@ local cv_units = CreateClientConVar("bmx_units", "kmh", true, false,
 surface.CreateFont("BMX.Big",   { font = "Roboto", size = 34, weight = 700 })
 surface.CreateFont("BMX.Small", { font = "Roboto", size = 17, weight = 500 })
 surface.CreateFont("BMX.Mono",  { font = "Consolas", size = 15, weight = 400 })
+
+-- A font that is a share of the screen's height: `size` at 1080 lines, never under
+-- `least`. Made now, not in the frame that first draws with it, and made again when the
+-- game's window changes size.
+local scaled = {}
+local function makeFont(name, f)
+    f.spec.size = math.max(f.least, math.floor(f.size * ScrH() / 1080 + 0.5))
+    surface.CreateFont(name, f.spec)
+end
+function BMX.ScaledFont(name, spec, size, least)
+    scaled[name] = { spec = spec, size = size, least = least }
+    makeFont(name, scaled[name])
+end
+hook.Add("OnScreenSizeChanged", "BMX.ScaledFonts", function()
+    for name, f in pairs(scaled) do makeFont(name, f) end
+end)
 
 local COL_BG    = Color(16, 18, 22, 205)
 local COL_FG    = Color(232, 236, 242)
@@ -123,8 +140,8 @@ end
 -- "combo x3   air 1.20s", or nil when neither is worth showing.
 function BMX.HudStatsLine(comboN, airSeconds)
     local parts = {}
-    if (comboN or 0) >= 1 then parts[#parts + 1] = "combo x" .. comboN end
-    if (airSeconds or 0) > 0 then parts[#parts + 1] = string.format("air %.2fs", airSeconds) end
+    if (comboN or 0) >= 1 then parts[#parts + 1] = L("combo x%d", comboN) end
+    if (airSeconds or 0) > 0 then parts[#parts + 1] = L("air %.2fs", airSeconds) end
     if #parts == 0 then return nil end
     return table.concat(parts, "   ")
 end
@@ -160,7 +177,7 @@ local function drawRiderHUD(bike)
     -- surface.SetFont first (draw.SimpleText sets its own and does not leave it
     -- behind), and an unset font measures against whatever ran last.
     label(string.format("%.0f", shown), x + 108, y + 10, "BMX.Big", COL_FG, TEXT_ALIGN_RIGHT)
-    label(suffix, x + 116, y + 26, "BMX.Small", COL_DIM)
+    label(L(suffix), x + 116, y + 26, "BMX.Small", COL_DIM)
 
     -- THE GEAR (G09), on a bike that has them: "gear 4/8" at the right of the
     -- speed, with the cadence under it in rpm so the shift is a decision the
@@ -171,7 +188,7 @@ local function drawRiderHUD(bike)
     local mi = BMX.MotorHudInfo and BMX.MotorHudInfo(bike)
     if gear then
         label(gear, x + w - 14, y + 12, "BMX.Small", COL_FG, TEXT_ALIGN_RIGHT)
-        label((mi and mi.rpmLabel) or string.format("%.0f rpm", bike:GetCadence() * 60 / (2 * math.pi)),
+        label((mi and mi.rpmLabel) or L("%.0f rpm", bike:GetCadence() * 60 / (2 * math.pi)),
             x + w - 14, y + 30, "BMX.Small", mi and mi.clutch and COL_WARN or COL_DIM, TEXT_ALIGN_RIGHT)
     elseif mi and mi.assist then
         label(mi.assist, x + w - 14, y + 12, "BMX.Small", COL_FG, TEXT_ALIGN_RIGHT)
@@ -205,11 +222,11 @@ local function drawRiderHUD(bike)
     if mi and mi.rpm then
         -- An engine's rev counter in the legs' place: red at the limiter.
         bar(x + 14, y + 54, w - 28, 6, mi.rpm, mi.rpm > 0.95 and COL_WARN or COL_GOOD)
-        label(mi.clutch and "clutch" or "rpm", x + 14, y + 62, "BMX.Small", COL_DIM)
+        label(mi.clutch and L("clutch") or L("rpm"), x + 14, y + 62, "BMX.Small", COL_DIM)
     elseif pedals then
         bar(x + 14, y + 54, w - 28, 6, cadFrac,
             cadFrac > 0.95 and COL_WARN or COL_GOOD)
-        label("cadence", x + 14, y + 62, "BMX.Small", COL_DIM)
+        label(L("cadence"), x + 14, y + 62, "BMX.Small", COL_DIM)
     end
 
     ----------------------------------------------------------------------
@@ -219,7 +236,7 @@ local function drawRiderHUD(bike)
     if pedals and stam < 0.999 then
         bar(x + 14, y + 80, w - 28, 6, stam,
             stam < 0.2 and COL_BAD or (bike:GetSprinting() and COL_WARN or COL_DIM))
-        label("stamina", x + 14 + 62, y + 62, "BMX.Small", COL_DIM)
+        label(L("stamina"), x + 14 + 62, y + 62, "BMX.Small", COL_DIM)
     end
 
     ----------------------------------------------------------------------
@@ -349,9 +366,10 @@ hook.Add("HUDPaint", "BMX.HUD", function()
 end)
 
 --------------------------------------------------------------------------
--- Trick callouts
+-- TRICKS AND COMBOS, as the server tells them. Received here and drawn by
+-- cl_trickhud.lua; the replay (cl_replay.lua) records them from the same two places,
+-- BMX_TricksLandedClient and BMX.ComboHUD.
 --------------------------------------------------------------------------
-local callouts = {}
 
 net.Receive("bmx_tricks", function()
     local n = net.ReadUInt(3)
@@ -364,42 +382,16 @@ net.Receive("bmx_tricks", function()
             points = net.ReadUInt(16),
         }
         tricks[i] = t
-        callouts[#callouts + 1] = {
-            text   = (t.count > 1 and (t.count .. "x ") or "") .. t.name,
-            points = t.points,
-            born   = CurTime(),
-        }
     end
 
     local total = net.ReadUInt(20)
+    BMX.TrickHUD.Landed(tricks)
     hook.Run("BMX_TricksLandedClient", tricks, total)
-end)
-
-hook.Add("HUDPaint", "BMX.CalloutPaint", function()
-    if BMX.ReplayActive and BMX.ReplayActive() then return end   -- the replay draws its own
-    local sw, sh = ScrW(), ScrH()
-    local y = sh * 0.34
-
-    for i = #callouts, 1, -1 do
-        local c = callouts[i]
-        local age = CurTime() - c.born
-        if age > 2.4 then
-            table.remove(callouts, i)
-        else
-            local a = 255 * (1 - math.max(0, (age - 1.6) / 0.8))
-            draw.SimpleText(c.text, "BMX.Big", sw * 0.5, y - age * 22,
-                Color(255, 255, 255, a), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-            draw.SimpleText("+" .. c.points, "BMX.Small", sw * 0.5, y - age * 22 + 26,
-                Color(COL_GOOD.r, COL_GOOD.g, COL_GOOD.b, a),
-                TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-            y = y - 60
-        end
-    end
 end)
 
 --------------------------------------------------------------------------
 -- COMBOS (sv_combo.lua): the chain as it builds, then LANDED with the bonus
--- or BAILED. Lower centre, under the trick callouts.
+-- or BAILED.
 --------------------------------------------------------------------------
 -- `base` here is the chain's points as the multiplier sees them (the server's
 -- chain.value: a trick repeated in one combo counts for less, bmx_combo_variety),
@@ -413,37 +405,5 @@ net.Receive("bmx_combo", function()
                 bonus = net.ReadUInt(22), names = {}, at = CurTime() }
     for i = 1, net.ReadUInt(3) do c.names[i] = net.ReadString() end
     combo = c
-end)
-
-local function commas(n)
-    local s = tostring(math.floor(n))
-    local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
-    return (out:gsub("^,", ""))
-end
-
-hook.Add("HUDPaint", "BMX.ComboPaint", function()
-    if BMX.ReplayActive and BMX.ReplayActive() then return end
-    local c = combo
-    if not c then return end
-    local age = CurTime() - c.at
-    local sw, sh = ScrW(), ScrH()
-    local y = sh * 0.72
-    if c.state == 0 then
-        if c.n < 2 then return end           -- one trick is not a combo yet
-        if age > 6 then combo = nil return end
-        draw.SimpleText(table.concat(c.names, " + "), "BMX.Small", sw * 0.5, y,
-            Color(255, 255, 255, 230), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-        draw.SimpleText(commas(c.base) .. "  x" .. c.n, "BMX.Big", sw * 0.5, y + 30,
-            Color(255, 214, 90, 255), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-        return
-    end
-    if age > 2.2 or (c.state == 1 and c.bonus <= 0) then combo = nil return end
-    local a = 255 * (1 - math.max(0, (age - 1.4) / 0.8))
-    if c.state == 1 then
-        draw.SimpleText("COMBO LANDED  +" .. commas(c.bonus), "BMX.Big", sw * 0.5, y + 30,
-            Color(110, 230, 120, a), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-    else
-        draw.SimpleText("BAILED", "BMX.Big", sw * 0.5, y + 30,
-            Color(235, 80, 70, a), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-    end
+    BMX.TrickHUD.Combo(c)
 end)

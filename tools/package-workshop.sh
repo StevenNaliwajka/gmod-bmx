@@ -15,6 +15,11 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 VERSION="$(sed -n 's/^BMX.Version = "\(.*\)"/\1/p' lua/autorun/bmx_init.lua)"
 [ -n "$VERSION" ] || { echo "no BMX.Version in lua/autorun/bmx_init.lua" >&2; exit 1; }
+# A release shows every entry as it looks in game (tools/icons/pending.txt).
+if grep -qvE '^(#|[[:space:]]*$)' "${BMX_ICONS_PENDING:-tools/icons/pending.txt}"; then
+  echo "spawn-menu pictures still to shoot in game (tools/icons/pending.txt):" >&2
+  grep -vE '^(#|[[:space:]]*$)' "${BMX_ICONS_PENDING:-tools/icons/pending.txt}" >&2; exit 1
+fi
 OUT="dist/BMX-Workshop"
 mkdir -p "$OUT"
 rm -f "$OUT"/*

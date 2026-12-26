@@ -738,7 +738,7 @@ local function scene()
     me._vehicle = pod
     cl.localPlayer = me
     cb:SetDriver(me)
-    return { sv = sv, cl = cl, bike = bike, cb = cb }
+    return { sv = sv, cl = cl, bike = bike, cb = cb, me = me }
 end
 
 local function draw(s)
@@ -847,31 +847,244 @@ T.test("client: a pose pulls its IK target toward its own, in proportion to its 
     T.ok(lean > 10, "superman folds the body forward")
 end)
 
-T.test("overlay: the trick list shows every trick's input, and bmx_tricks / +bmx_tricks show it", function()
-    local s = scene()
-    local E = s.cl.env
-    local lines = E.BMX.TrickOverlayLines()
+-- THE GUIDE (sh_guide.lua, cl_tricks.lua): one vehicle's own controls and tricks, in
+-- columns and pages that fit the screen. It was every trick in the registry under a BMX's
+-- keys on every vehicle: 107 lines, 1,966 px of them.
+local H = require("lib.hud")
+
+local function said(lines)
     local txt = {}
     for _, l in ipairs(lines) do txt[#txt + 1] = (l.text or l.header) .. " | " .. (l.input or "") end
-    local all = table.concat(txt, "\n")
-    for _, id in ipairs(E.BMX.TrickOrder) do
-        local t = E.BMX.Tricks[id]
-        T.ok(all:find(t.name, 1, true) and all:find(t.input, 1, true), t.name .. " and its input are listed")
+    return table.concat(txt, "\n")
+end
+
+T.test("guide: every vehicle has its own controls, named from its input map", function()
+    local s = scene()
+    local B = s.cl.env.BMX
+    for _, id in ipairs(B.GettableIDs()) do
+        local def = B.Bikes[id]
+        local rows = B.ControlsFor(def)
+        T.ok(#rows >= 6, id .. " has a list of controls (" .. #rows .. ")")
+        local n = 0
+        for _ in pairs(B.InputMaps[def.input].actions) do n = n + 1 end
+        -- but for a key kept for later (the skates' ALT), and a sprint where a motor drives
+        if def.worn then n = n - 1 end
+        if (id == "emoto" or id == "moped") then n = n - 1 end
+        local fromMap = 0
+        for _, r in ipairs(rows) do
+            T.ok(r.text ~= "" and r.input ~= "" and not r.input:find("?", 1, true), id .. ": " .. r.text .. " | " .. r.input)
+            if r.action then fromMap = fromMap + 1 end
+        end
+        T.eq(fromMap, n, id .. ": every action of its map is there")
+        local all = said(rows)
+        if def.worn then
+            T.ok(all:find("Put them on", 1, true) and not all:find("Get on", 1, true), id .. ": how they are worn")
+        else
+            T.ok(all:find("Get on, get off | E", 1, true), id .. ": how to get on")
+        end
     end
-    T.ok(all:find("Alt + W + S", 1, true), "the superman chord")
+    local function has(id, what) return said(B.ControlsFor(B.Bikes[id])):find(what, 1, true) ~= nil end
+    T.ok(has("stock", "Go backward | hold S"), "a BMX is pedalled backward from a standstill")
+    T.ok(has("ebike", "Go backward | hold S"), "so is an e-bike")
+    T.ok(has("dirtbike", "no reverse"), "a dirt bike has no reverse, and it says so")
+    T.ok(has("skateboard", "Go backward | stop, then tap S"), "a board turns round")
+    for _, id in ipairs(B.GettableIDs()) do T.ok(has(id, "Go backward"), id .. " says how to go backward, or that it cannot") end
+    -- a motor vehicle on a bicycle's map is not told to pedal, sprint or ring a bell
+    T.ok(has("emoto", "Throttle / nose down | W") and not has("emoto", "Pedal"), "an e-moto has a throttle")
+    T.ok(has("moped", "Pedal it off, then throttle"), "a moped is pedalled off first")
+    T.ok(has("moped", "Horn / barspin") and has("stock", "Bell / barspin"), "a horn or a bell")
+    T.ok(not has("emoto", "Sprint") and has("ebike", "Sprint"), "no sprint without legs")
+    T.ok(not has("skates", "reserved"), "a key that does nothing yet is not offered")
+    T.ok(has("skateboard", "bmx_pickup_board"), "a board can be carried")
+    T.ok(has("dirtbike", "Clutch") and not has("stock", "Clutch"), "the clutch is the dirt bike's")
+    T.ok(has("road", "Shift up | ] or wheel up"), "the gear keys come out of the label")
+    T.ok(not has("stock", "Auto ride"), "no word of auto ride without a gamemode that has one")
+end)
+
+T.test("guide: a vehicle lists the tricks it can do and no other's", function()
+    local s = scene()
+    local B = s.cl.env.BMX
+    local function set(id)
+        local t, n = {}, 0
+        for _, x in ipairs(B.TricksFor(B.Bikes[id])) do t[x.id] = true n = n + 1 end
+        return t, n
+    end
+    -- the tricks sh_board.lua registers, by who registered them
+    for _, id in ipairs(B.GettableIDs()) do
+        local def, t = B.Bikes[id], set(id)
+        for tid in pairs(t) do
+            local by = B.TrickBy[tid].file
+            if by == "bmx/sh_board.lua" and tid ~= "board180" then T.eq(def.family, "board", id .. " lists " .. tid) end
+            if by == "bmx/sh_scooter.lua" then T.eq(def.family, "scooter", id .. " lists " .. tid) end
+            if by == "bmx/sh_skates.lua" then T.eq(def.family, "skates", id .. " lists " .. tid) end
+            if by == "bmx/sh_motor.lua" then T.eq(def.family, "moto", id .. " lists " .. tid) end
+            T.ok(B.VehicleAllows(def, tid), id .. " may score " .. tid)
+        end
+    end
+    local bmx, n = set("stock")
+    T.ok(n >= 20 and bmx.tailwhip and bmx.stoppie and bmx.cancan_l, "the BMX's own are all there: " .. n)
+    T.ok(not bmx.fakie and not bmx.uni_idle, "not the fixie's or the unicycle's")
+    local board = set("skateboard")
+    T.ok(board.kickflip and board.smith and not board.tailwhip, "a skateboard's are a skateboard's")
+    T.eq(select(2, set("penny")), 0, "a penny-farthing does none")
+    T.ok(said(B.GuideLines(B.Bikes.penny)):find("not for tricks", 1, true), "and the guide says so")
+    local fixie = set("fixie")
+    T.ok(fixie.fakie and fixie.trackstand and not fixie.stoppie, "a fixie's two, and no stoppie without a front brake")
+    local moto = set("dirtbike")
+    T.ok(moto.heel_clicker and not moto.cancan_l, "Alt + A on a motorcycle is a heel clicker, not a can-can")
+    -- every trick is on somebody's list
+    local any = {}
+    for _, id in ipairs(B.GettableIDs()) do for k in pairs(set(id)) do any[k] = true end end
+    for _, id in ipairs(B.TrickOrder) do T.ok(any[id], id .. " is in some vehicle's guide") end
+    -- what scores did not change: a stock BMX's "all" is still all
+    T.ok(B.VehicleAllows(B.Bikes.stock, "kickflip"), "scoring asks VehicleAllows, as before")
+    -- the flips' variations come in one order, whatever pairs() felt like
+    local order = {}
+    for _, x in ipairs(B.TricksFor(B.Bikes.skateboard)) do order[#order + 1] = x.id end
+    order = " " .. table.concat(order, " ") .. " "
+    T.ok(order:find(" kickflip_double heelflip_double varialkick_double varialheel_double hardflip_double "
+        .. "inwardheel_double flip360_double laserflip_double shove360_more front360_more flip360_more laserflip_more ", 1, true),
+        "the doubles in the flips' order: " .. order)
+    -- the same trick is another key on another family
+    T.ok(said(B.GuideLines(B.Bikes.skateboard)):find("360 | CTRL", 1, true), "a board's 360 is on CTRL")
+    T.ok(said(B.GuideLines(B.Bikes.stock)):find("360 | RMB", 1, true), "a bike's on RMB")
+end)
+
+T.test("guide: RegisterTrick checks the fields the guide and the HUD read", function()
+    local s = scene()
+    local B = s.cl.env.BMX
+    local function try(extra)
+        local t = { id = "guide_try", name = "Try", input = "X", points = 1 }
+        for k, v in pairs(extra) do t[k] = v end
+        return pcall(B.RegisterTrick, t)
+    end
+    T.ok(not try({ families = "board" }), "families must be a list")
+    T.ok(not try({ families = {} }), "with something in it")
+    T.ok(not try({ families = { 3 } }), "of names")
+    T.ok(not try({ fits = true }), "fits must be a function")
+    T.ok(not try({ look = "sparkly" }), "a look must be one there is a glyph for")
+    T.ok(not try({ inputs = "W" }), "inputs must be a table")
+    T.eq(B.Tricks.guide_try, nil, "none of those was registered")
+    T.ok(try({ families = { "board" }, look = "spin" }), "a good one is")
+    T.eq(B.Tricks.guide_try.look, "spin", "its look is kept")
+    T.ok(not B.TrickFits(B.Bikes.stock, B.Tricks.guide_try), "and it stays off a BMX")
+end)
+
+T.test("guide: every page of every vehicle fits 1280x720 and 1920x1080, and no text leaves its column", function()
+    local s = scene()
+    local cl, B = s.cl, s.cl.env.BMX
+    for _, size in ipairs({ { 1280, 720 }, { 1920, 1080 }, { 3440, 1440 }, { 800, 600 } }) do
+        H.Screen(cl, size[1], size[2])
+        local function measure(font, text) return (cl.textSize(font, text)) end
+        for _, id in ipairs(B.GettableIDs()) do
+            local lines = B.TrickOverlayLines(B.Bikes[id])
+            local L = B.GuideLayout(lines, size[1], size[2], measure)
+            local at = id .. " at " .. size[1] .. "x" .. size[2]
+            T.ok(L.x >= 0 and L.y >= 0 and L.x + L.w <= size[1] and L.y + L.h <= size[2], at .. ": the panel is on the screen")
+            T.ok(#L.pages <= 3, at .. ": " .. #L.pages .. " pages")
+            local words = {}
+            for _, items in ipairs(L.pages) do
+                T.ok(#items > 0, at .. ": no empty page")
+                for _, it in ipairs(items) do
+                    local w, h = cl.textSize(it.font, it.text)
+                    T.ok(w <= it.w, at .. ": '" .. it.text .. "' is " .. w .. " px in " .. it.w)
+                    T.ok(it.x >= L.x and it.x + w <= L.x + L.w and it.y >= L.y and it.y + h <= L.y + L.h,
+                        at .. ": '" .. it.text .. "' is inside the panel")
+                    words[#words + 1] = it.text
+                end
+            end
+            local all = table.concat(words, " ")
+            for _, l in ipairs(lines) do
+                T.ok(all:find((l.text or l.header):match("%S+"), 1, true), at .. ": " .. (l.text or l.header) .. " is on a page")
+            end
+        end
+    end
+end)
+
+T.test("guide: bmx_tricks, bmx_guide and +bmx_tricks show it, the arrows page and change the vehicle", function()
+    local s = scene()
+    local cl, E = s.cl, s.cl.env
+    H.Screen(cl, 1280, 720)
     T.ok(not E.BMX.TricksOverlayVisible(), "hidden to begin with")
-    s.cl:command("bmx_tricks")
+    cl:command("bmx_tricks")
     T.ok(E.BMX.TricksOverlayVisible(), "bmx_tricks shows it")
-    s.cl.texts = {}
+    cl.texts = {}
     E.hook.Run("HUDPaint")
-    local drawn = table.concat(s.cl.texts, " | ")
-    T.ok(drawn:find("Tailwhip", 1, true), "drawn on screen: " .. drawn:sub(1, 80))
-    s.cl:command("bmx_tricks")
+    local drawn = table.concat(cl.texts, " | ")
+    T.ok(drawn:find("BMX: controls and tricks", 1, true), "headed with what you ride: " .. drawn:sub(1, 80))
+    T.ok(drawn:find("Tailwhip", 1, true), "and its tricks")
+    T.ok(not drawn:find("Kickflip", 1, true), "none of a skateboard's")
+    cl:command("bmx_tricks")
     T.ok(not E.BMX.TricksOverlayVisible(), "and toggles away")
-    s.cl:command("+bmx_tricks")
+    cl:command("+bmx_tricks")
     T.ok(E.BMX.TricksOverlayVisible(), "held")
-    s.cl:command("-bmx_tricks")
+    cl:command("-bmx_tricks")
     T.ok(not E.BMX.TricksOverlayVisible(), "released")
+    -- what you sit on is whose guide it is, and still is once you are off it
+    s.cb.Bike = function() return E.BMX.Bikes.fixie end
+    T.eq(E.BMX.GuideVehicle(), E.BMX.Bikes.fixie, "the one you are on")
+    for _, t in ipairs(cl.timers) do if t.name == "BMX.GuideWatch" then t.fn() end end
+    local pod = s.me._vehicle
+    s.me._vehicle = nil
+    T.eq(E.BMX.GuideVehicle(), E.BMX.Bikes.fixie, "the one you were on")
+    s.me._vehicle = pod
+    -- a named one, and its pages
+    cl:command("bmx_guide", s.me, "skateboard")
+    local L = E.BMX.GuideCurrentLayout()
+    T.ok(#L.pages > 1, "a skateboard's guide takes more than a page at 1280x720")
+    local function frame() cl.texts = {} E.hook.Run("HUDPaint") return table.concat(cl.texts, " | ") end
+    local first = frame()
+    T.ok(first:find("Skateboard: controls", 1, true) and first:find("Page 1 of", 1, true), "page one")
+    E.hook.Run("PlayerButtonDown", s.me, 91)
+    T.ok(frame():find("Page 2 of", 1, true), "Right turns the page")
+    for _ = 1, #L.pages - 1 do E.hook.Run("PlayerButtonDown", s.me, 91) end
+    T.eq(frame(), first, "and round to the first")
+    E.hook.Run("PlayerButtonDown", s.me, 90)
+    T.ok(not frame():find("Skateboard: controls", 1, true), "Down is another vehicle")
+    -- closed, the arrows are nobody's
+    cl:command("bmx_guide", s.me)
+    T.ok(not E.BMX.TricksOverlayVisible(), "bmx_guide again closes it")
+    -- opened again it is made afresh, whatever changed meanwhile: a key bound elsewhere
+    cl:command("bmx_guide", s.me)
+    frame()
+    local ridden = E.BMX.Bikes.fixie
+    ridden.printName, s.wasName = "Renamed", ridden.printName
+    E.BMX.GuideShow(false)
+    E.BMX.GuideShow(true, "fixie")
+    T.ok(frame():find("Renamed: controls", 1, true), "said afresh when opened")
+    ridden.printName = s.wasName
+    -- the layout is not made again every frame
+    E.BMX.GuideShow(true)
+    frame()
+    local made, was = 0, E.BMX.GuideLayout
+    E.BMX.GuideLayout = function(...) made = made + 1 return was(...) end
+    frame() frame()
+    T.eq(made, 0, "drawn from the layout it has")
+    H.Screen(cl, 1920, 1080)
+    frame()
+    T.eq(made, 1, "made again when the screen changes")
+end)
+
+T.test("guide: auto ride is in it only where a gamemode answers for one", function()
+    local s = scene()
+    local E, S = s.cl.env, s.sv.env
+    E.input = { GetKeyName = function() return "o" end }
+    S.hook.Run("InitPostEntity")
+    T.ok(not said(E.BMX.TrickOverlayLines()):find("Auto ride", 1, true), "not with the addon alone")
+    S.hook.Add("BMX_AutoRideStart", "Mode", function() return true end)
+    S.hook.Run("InitPostEntity")
+    T.ok(said(E.BMX.TrickOverlayLines()):find("Auto ride | O", 1, true), "with one, and its key")
+end)
+
+T.test("guide: the first ride ever says once, in chat, where the guide is", function()
+    local s = scene()
+    local E = s.cl.env
+    local store, said = {}, 0
+    E.cookie = { GetString = function(k, d) return store[k] or d end, Set = function(k, v) store[k] = tostring(v) end }
+    E.chat = { AddText = function(...) for i = 1, select("#", ...) do if select(i, ...) == "/guide" then said = said + 1 end end end }
+    for _, t in ipairs(s.cl.timers) do if t.name == "BMX.GuideWatch" then t.fn() t.fn() end end
+    T.eq(said, 1, "said once")
+    T.eq(store.bmx_guide_hint, "1", "and remembered")
 end)
 
 T.test("overlay: a trick registered later is listed with no change to the overlay", function()

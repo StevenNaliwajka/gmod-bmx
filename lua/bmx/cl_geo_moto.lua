@@ -228,9 +228,11 @@ local MIRROR_CORNERS = { 1, 3, 2 }
 local function mirrorInto(M, Mx, from, to)
     -- each triangle's corners a, c, e written a, e, c (the mirror turns its winding)
     for _, b in ipairs(Mx.groups[from] or {}) do
+        -- lettering is turned back again (u the other way), or it would read mirrored
+        local text = b.mat == "tyretext" or b.mat == "decal"
         Pm.copyVerts(M:bucket(to, b.mat, b.detail), b, function(s, o, d, k)
             d[k + 1], d[k + 2], d[k + 3], d[k + 4] = s[o + 1], -s[o + 2], s[o + 3], s[o + 4]
-            d[k + 5], d[k + 6], d[k + 7], d[k + 8] = -s[o + 5], s[o + 6], s[o + 7], s[o + 8]
+            d[k + 5], d[k + 6], d[k + 7], d[k + 8] = -s[o + 5], s[o + 6], text and 1 - s[o + 7] or s[o + 7], s[o + 8]
         end, MIRROR_CORNERS)
     end
 end
@@ -746,6 +748,12 @@ local function buildDirt(opt)
             return V(x, yy * sd, z)
         end
         sheet(Pf, 22, 14, shroud, 0.14, V(0, sd, 0))
+        -- the graphic on it: between the tank's bolt and the louvres, square in the side view
+        G.parts.decalPatch(M, "frame", 12, 12, function(u, v)
+            local x, z = 4.75 + 5.5 * u, 17.2 + 8.0 * v
+            local zb, zt = pw(botZ, x), pw(topZ, x)
+            return shroud((x - 1.6) / 15.0, (z - zb) / (zt - zb))
+        end, V(0, sd, 0), { 0, 0, 0.5, 1 })
         -- the louvres: a dark vent let into the shroud over the radiator, and its
         -- blades standing out of it, angled back
         local u0, u1, v0, v1 = 0.6, 0.86, 0.22, 0.78
@@ -800,15 +808,25 @@ local function buildDirt(opt)
     })
     -- side number plates
     for _, sd in ipairs({ 1, -1 }) do
-        sheet(Wh, 16, 8, function(u, v)
-            local x = -7.2 - u * 23.0
-            local zt = 24.5 + u * 0.4
+        local function span(u)
             local zb = 15.0 + u * 7.2
             if u < 0.12 then zb = zb + (0.12 - u) ^ 2 * 180 end
+            return zb, 24.5 + u * 0.4
+        end
+        local function side(u, v)
+            local x = -7.2 - u * 23.0
+            local zb, zt = span(u)
             local z = zb + (zt - zb) * v
             local yy = 5.15 + 0.3 * sin(pi * v) * sin(pi * u) - u * 0.95
             return V(x, yy * sd, z)
-        end, 0.13, V(0, sd, 0))
+        end
+        sheet(Wh, 16, 8, side, 0.13, V(0, sd, 0))
+        -- the race number on it, square in the side view
+        G.parts.decalPatch(M, "frame", 10, 6, function(u, v)
+            local at = (1.4 + 8.4 * u) / 23.0
+            local zb, zt = span(at)
+            return side(at, (18.6 + 5.0 * v - zb) / (zt - zb))
+        end, V(0, sd, 0), { 0.5, 0, 1, 0.5 })
     end
     -- the rear fender: from under the seat's front out past the tail, arched
     sheet(Wh, 24, 10, function(u, v)
@@ -1009,14 +1027,20 @@ local function buildDirt(opt)
     -- the front number plate on the fork tubes
     do
         local c0 = madd(SP(25.0), fw, 3.4)
-        sheet(FWh, 10, 12, function(u, v)
+        local function plateAt(u, v)
             local a = (v * 2 - 1) * 0.95
             local hgt = (u * 2 - 1) * 4.4
             local wv = 4.8 - ((u > 0.8) and (u - 0.8) * 6 or 0) - ((u < 0.15) and (0.15 - u) * 9 or 0)
             local p = madd(c0, st, hgt)
             p = madd(p, fw, -(1 - cos(a)) * 2.6 + (u - 0.5) * 0.8)
             return add(p, V(0, sin(a) / sin(0.95) * wv, 0))
-        end, 0.13, fw)
+        end
+        sheet(FWh, 10, 12, plateAt, 0.13, fw)
+        -- the race number, facing forward, on the plate's own grid lines: the plate is
+        -- curved, and a chord of its own would cut into it (and in from its sides, where
+        -- the bottom clamp and the brake hose come through)
+        G.parts.decalPatch(M, "fork", 8, 6, function(u, v) return plateAt(0.2 + 0.6 * v, (2 + 8 * u) / 12) end,
+                           fw, { 0.5, 0.5, 1, 1 })
         -- its straps round the tubes
         for _, sd in ipairs({ 1, -1 }) do
             box(FBk, madd(LP(27.5, sd), fw, 1.2), mul(fw, 0.35), V(0, 0.5, 0), mul(st, 0.35))
@@ -1248,15 +1272,25 @@ local function buildEmoto(opt)
         loft(Bk, R)
         -- painted side covers over the battery, vents moulded into each
         for _, sd in ipairs({ 1, -1 }) do
+            local function span(u)
+                return 7.9 - u * 3.6 + ((u > 0.85) and (u - 0.85) ^ 2 * 60 or 0) + ((u < 0.1) and (0.1 - u) ^ 2 * 90 or 0),
+                       18.6 + u * 0.8 - ((u > 0.9) and (u - 0.9) ^ 2 * 120 or 0) - ((u < 0.06) and (0.06 - u) ^ 2 * 300 or 0)
+            end
             local function cover(u, v)
                 local x = -4.6 + u * 16.4
-                local zb = 7.9 - u * 3.6 + ((u > 0.85) and (u - 0.85) ^ 2 * 60 or 0) + ((u < 0.1) and (0.1 - u) ^ 2 * 90 or 0)
-                local zt = 18.6 + u * 0.8 - ((u > 0.9) and (u - 0.9) ^ 2 * 120 or 0) - ((u < 0.06) and (0.06 - u) ^ 2 * 300 or 0)
+                local zb, zt = span(u)
                 local z = zb + (zt - zb) * v
                 local yy = 3.3 + 0.32 * sin(pi * v) * sin(pi * u)
                 return V(x, yy * sd, z)
             end
             sheet(Pf, 20, 12, cover, 0.12, V(0, sd, 0))
+            -- the graphic on it, square in the side view: under the frame's spar, behind
+            -- the vents
+            G.parts.decalPatch(M, "frame", 12, 8, function(u, v)
+                local at = (1.0 + 7.6 * u) / 16.4
+                local zb, zt = span(at)
+                return cover(at, (8.2 + 5.1 * v - zb) / (zt - zb))
+            end, V(0, sd, 0))
             for i = 0, 2 do
                 local a, b = cover(0.58 + i * 0.07, 0.25), cover(0.72 + i * 0.07, 0.72)
                 box(Pl, add(lerp(a, b, 0.5), V(0, 0.08 * sd, 0)), mul(sub(b, a), 0.5), mul(norm(cross(sub(b, a), Y)), 0.28), V(0, 0.08, 0))
@@ -1643,6 +1677,7 @@ local function buildMoped(opt)
         local L = { 0 }
         for i = 2, n do L[i] = L[i - 1] + len(sub(spine[i], spine[i - 1])) end
         local R = {}
+        local sec = {}                       -- each ring's centre, up, half width and half height
         for i = 1, n do
             local p = spine[i]
             local tg = norm(sub(spine[min(n, i + 1)], spine[max(1, i - 1)]))
@@ -1661,8 +1696,22 @@ local function buildMoped(opt)
             if i == n then w, h = w * 0.7, h * 0.7 end
             local c = madd(p, up, 0.6 * tank)
             R[i] = ring(c, Y, up, w, h, 26, 2.7)
+            sec[i] = { c, up, w, h }
         end
         loft(Pf, domeStart(R, 1.4))
+        -- the name on each side of the tank, on the same rings
+        for _, sd in ipairs({ 1, -1 }) do
+            local function onRing(i, q)              -- q -1..1: how far up the ring
+                local e = sec[i]
+                return add(madd(e[1], e[2], q * e[4]), V(0, sd * e[3] * (1 - abs(q) ^ 2.7) ^ (1 / 2.7), 0))
+            end
+            G.parts.decalPatch(M, "frame", 20, 8, function(u, v)
+                local x, i = -15.2 - 11.4 * u, 1
+                while i < n - 1 and sec[i + 1][1][1] > x do i = i + 1 end
+                local a, b = sec[i][1][1], sec[i + 1][1][1]
+                return lerp(onRing(i, -0.55 + 1.2 * v), onRing(i + 1, -0.55 + 1.2 * v), (x - a) / (b - a))
+            end, V(0, sd, 0))
+        end
         -- the weld flange along the underside
         local fl = {}
         for i = 1, n, 2 do

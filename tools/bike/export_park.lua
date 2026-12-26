@@ -1,12 +1,15 @@
 -- Export a park piece (lua/bmx/sh_park.lua) in tools/bike/export.lua's format,
 -- for tools/bike/showcase.py: its faces as triangles with flat normals, one
 -- bucket per surface (wood, deck, metal...), and that surface's colour from
--- BMX.Park.Colors on a C line.
+-- BMX.Park.Colors on a C line. What it is built of (seams, screws, frames, worn
+-- edges: lua/bmx/cl_park_detail.lua) comes with it, as the game draws it near by.
 --
 --   lua5.1 tools/bike/export_park.lua quarterpipe [size] [variant] > qp.txt
 --   lua5.1 tools/bike/export_park.lua list           every shape and its variants
 --   lua5.1 tools/bike/export_park.lua preset vert_ramp   a ready-made park, laid out
 --        the way the game lays it out (BMX.Park.Layout)
+--   PARK_DETAIL=0 lua5.1 tools/bike/export_park.lua ...   the shape alone, as it is drawn
+--        far off or with bmx_park_detail 0
 --
 -- size 1-3 is Small, Medium, Large; variant is the shape's own (a quarter
 -- pipe's height, a ledge or a manual pad). The addon is booted the way the
@@ -16,8 +19,9 @@ package.path = here .. "/../../tests/?.lua;" .. package.path
 local gmod = require("lib.gmod")
 gmod.ROOT = here .. "/../.."
 local F = require("lib.fixture")
-local sv = F.server()
-local P = sv.env.BMX.Park
+local _, world = F.server()
+local P = F.client(world).env.BMX.Park       -- the client's: the detail is only there
+local WITH_DETAIL = os.getenv("PARK_DETAIL") ~= "0"
 
 local id = arg[1] or "list"
 if id == "list" then
@@ -55,6 +59,9 @@ local function face(pc, fc)
         pts[i] = { q[1] * c - q[2] * s + pc.x, q[1] * s + q[2] * c + pc.y, q[3] }
     end
     local n = cross(sub(pts[2], pts[1]), sub(pts[3], pts[1]))
+    if fc.n then                                -- a mark: cut anyhow, but it knows its way out
+        n = { fc.n.x * c - fc.n.y * s, fc.n.x * s + fc.n.y * c, fc.n.z }
+    end
     local l = math.sqrt(n[1] ^ 2 + n[2] ^ 2 + n[3] ^ 2)
     if l < 1e-9 then return end
     n = { n[1] / l, n[2] / l, n[3] / l }
@@ -69,6 +76,12 @@ for _, pc in ipairs(pieces) do
     for _, fc in ipairs(pc.b.faces) do
         nfaces = nfaces + 1
         face(pc, fc)
+    end
+    if WITH_DETAIL then
+        for _, fc in ipairs(P.Detail.Build(pc.b).faces) do
+            nfaces = nfaces + 1
+            face(pc, fc)
+        end
     end
 end
 

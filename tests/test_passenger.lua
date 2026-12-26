@@ -441,7 +441,8 @@ T.test("child: a bike with the seat gets its switch as a context-menu property, 
     kidBike(sv.env.BMX)
     local prop = sv.properties and sv.properties.bmx_childseat
     T.ok(prop, "the property is registered")
-    T.eq(prop.MenuLabel, "Child seat", "labelled")
+    T.eq(prop.MenuLabel, "#bmx.child_seat", "labelled with a phrase the engine looks up")
+    T.eq(F.client(world).phrases["bmx.child_seat"], "Child seat", "which is")
     T.eq(prop.Type, "toggle", "a toggle")
     local bmx = F.bike(sv, "bmx_base")
     local kid = F.bike(sv, classOf(sv, "kidbike"))

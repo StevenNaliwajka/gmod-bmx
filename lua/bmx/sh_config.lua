@@ -909,6 +909,7 @@ C.Crash = {
     impactNormalZ  = 0.7,
     impactKeepSpin = 0.15,
     impactPop      = 25,
+    impactRun      = 0.15,      -- hits closer than this, in seconds, are one impact: one pop
     impactBounce   = 30,
     -- ...and a HARD STOP (over impactStopSpeed into the obstacle, at least
     -- impactStopFrac of it gone) takes the pitch and roll spin it already had.

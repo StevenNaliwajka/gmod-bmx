@@ -51,10 +51,10 @@ The mode and the map use only this addon's public API: the `BMX_*` hooks,
 
 **Players:** subscribe to
 [BMX Bike on the Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3814420080).
-There is no content dependency beyond base Garry's Mod. Most sounds are
-base-game paths; the ones the addon makes itself (the bell, horn, freewheel
-tick, engines and rolling wheels, ~2 MB in `sound/bmx/`, synthesised by
-`tools/sound/make_sounds.py`) ship with it and need nothing mounted.
+There is no content dependency beyond base Garry's Mod. Nearly
+all the sounds are the addon's own (~3.4 MB in `sound/bmx/`, synthesised by
+`tools/sound/make_sounds.py`), ship with it and need nothing mounted; the wind, a
+splash and the puff of a colour change are base-game paths.
 
 **Servers:** add Workshop item `3814420080` to your server's collection
 (`host_workshop_collection`), or put a checkout of this repository in
@@ -64,13 +64,14 @@ Then, in game:
 
 ```
 /bike (in chat)      a window to spawn any bike or park piece (also bmx_menu)
+/guide (in chat)     the controls and tricks of what you ride (also bmx_guide, bmx_tricks)
 bmx_spawn            spawn a bike where you are looking
 bmx_spawn cruiser    the 24-inch cruiser (or: mini, road, fixie, city, unicycle, penny, tandem, dh,
-                     twinlink, fourbar, highpivot, stock)
+                     twinlink, fourbar, highpivot, trail, stock)
 bmx_spawn dirtbike   a motor vehicle (or: ebike, emoto, moped); needs the privilege below
 ```
 
-or find **BMX** in the spawn menu's Entities tab. There are thirteen bikes: the
+or find **BMX** in the spawn menu's Entities tab. There are fourteen bikes: the
 20-inch **BMX**, the 24-inch **BMX Cruiser** (longer, heavier, faster at the
 top end, slower off the line), the 16-inch **Mini BMX** (short, light and
 quick, with a low top speed), a 700c **Road Bike** (eight gears, shifted with
@@ -89,7 +90,10 @@ add), a long-travel **Downhill Bike** and three more downhill frames: the **Twin
 Bike** (two short counter-rotating links and a low shock: plush, light, quick to turn, the
 best to pedal), the **Four-Bar DH Bike** (29-inch wheels: rolls over everything, the
 steadiest, slow to turn) and the **High-Pivot DH Bike** (an idler on the chain; the rear
-wheel moves back over hits: it soaks the biggest landings, heavy, drags when pedalled). A **Bike Rack** (BMX > Bikes in the spawn menu)
+wheel moves back over hits: it soaks the biggest landings, heavy, drags when pedalled), and a **Trail Bike** (the
+mountain bike that is not a downhill one: a hardtail on 29-inch wheels with a suspension
+fork and eight gears; it climbs and hops far better than they do, and lands far less).
+A **Bike Rack** (BMX > Bikes in the spawn menu)
 welds to a car and holds two bikes, and the **Bike Lock** weapon locks a parked bike to the
 ground: only its owner, or an admin, can unlock it. There are also four
 **motor vehicles**, under Motor in the spawn menu (an admin by default: the CAMI
@@ -223,6 +227,14 @@ less to it each time (all of it, then 3/4, 1/2, 1/4) and from the fifth time
 nothing, not even to the multiplier, so ten different tricks out-score ten
 backflips. Each trick still pays its own points every time. `bmx_combo_variety 0`
 brings back the old rule, where every repeat counted in full.
+
+**The trick strip.** Each trick you land shows as a chip with a mark for its kind (spin,
+flip, grind, manual, grab, air) and its points; a combo builds as a row of them over what it
+is worth, the multiplier, and a bar that drains once your wheels are plainly on the ground:
+link another trick before it is empty. Landing a trick, banking a combo and losing one each
+have a short sound that only you hear. `bmx_trick_hud 0` hides the strip and
+`bmx_trick_sounds 0` turns the sounds off (both in Options > BMX); the sounds follow
+`bmx_vol_ride`.
 
 ## Server settings
 
@@ -363,10 +375,13 @@ lua/bmx/sv_combo.lua          combos and their multiplier
 lua/bmx/sv_motor.lua          the motor drives (e-bike, e-moto, dirt bike, moped)
 lua/bmx/sh_board.lua          the skateboard (sv_board*.lua, cl_board.lua)
 lua/bmx/sh_park.lua           park pieces as geometry (sv_park.lua places and saves them)
+lua/bmx/cl_park_detail.lua    what they are built of: ply, screws, frames, joints (cl_park.lua draws)
 lua/bmx/sh_settings.lua       every player and admin setting (the Options > BMX menu)
+lua/bmx/sh_lang.lua           the player's language (lang/ has a table for each)
 lua/bmx/sh_permissions.lua    who may do what, through CAMI
 lua/bmx/sv_rules.lua          server settings: bike limit, scoring and combos on/off
 lua/bmx/sh_sound.lua          every sound the addon plays (its own are in sound/bmx/)
+lua/bmx/cl_effects.lua        tyre marks, dust, landing puffs, crash debris (bmx_effects 0 turns them off)
 lua/bmx/cl_bikegeo.lua        each vehicle as a 3D model built from code (cl_geo_*.lua, cl_bikemesh.lua)
 lua/bmx/cl_rider.lua          the rider's body on the bike
 lua/bmx/cl_view.lua           chase camera
@@ -423,6 +438,16 @@ real config at registration, so a typo is a loud error rather than a value that
 goes nowhere. Note that overriding a field which has a convar opts that bike out
 of *live* tuning for that one field, because an explicit override is meant to
 win.
+
+## Languages
+
+The menus, the HUD, the guide and the chat lines follow the language your game is
+set to, or the one picked in Options > BMX (`bmx_language`). What has no translation
+is in English. The Simplified Chinese (`lua/bmx/lang/zh_cn.lua`) is a draft that no
+native rider has read through yet. To correct a line, change its right side in that
+file and open a pull request, or paste the English and your wording into an
+[issue](https://github.com/StevenNaliwajka/gmod-bmx/issues). `docs/MODDING.md`,
+section 5, is how the text is looked up.
 
 ## Contributing
 

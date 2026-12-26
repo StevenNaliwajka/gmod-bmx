@@ -48,6 +48,9 @@ function SWEP:SecondaryAttack() end
 function SWEP:Reload() end
 
 if CLIENT then
+    -- Its picture in the weapon selector (cl_weapons.lua).
+    SWEP.DrawWeaponSelection = BMX and BMX.WeaponSelection and BMX.WeaponSelection("weapon_bmx_board") or nil
+
     -- The board itself in hand (BMX.Board.DrawCarried). Until its model is built (a
     -- moment, the first time) the hand is empty: the plate, held at the side in this
     -- hold, ran through the player's waist (seen on a real client, 2026-10-20). It is
@@ -63,7 +66,7 @@ if CLIENT then
     end
 
     function SWEP:DrawHUD()
-        draw.SimpleText("LMB  put the board down", "DermaDefault", ScrW() * 0.5, ScrH() - 80,
+        draw.SimpleText(BMX.L("LMB  put the board down"), "DermaDefault", ScrW() * 0.5, ScrH() - 80,
             Color(255, 255, 255, 220), TEXT_ALIGN_CENTER)
     end
 end

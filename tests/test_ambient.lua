@@ -39,7 +39,7 @@ end
 
 -- ---------------------------------------------------------------- sounds
 
-T.test("sounds: the new ones are base-game paths, and variants carry a %d", function()
+T.test("sounds: the paths are well formed, and variants carry a %d", function()
     local sv = F.server()
     local S = sv.env.BMX.Sounds
     for _, key in ipairs({ "bell", "splash", "wind" }) do
@@ -94,19 +94,24 @@ T.test("sounds: wind volume is speed squared, clamped", function()
 end)
 
 T.test("sounds: bmx_sounds 0 silences the server one-shots", function()
-    local sv = F.server()
-    local E = sv.env
-    T.ok(E.GetConVar("bmx_sounds"):GetBool(), "defaults to on")
-    E.GetConVar("bmx_sounds"):SetString("0")
-    local bike = F.bike(sv)
-    sv:run(0.5)
-    F.scripted(sv, bike)
-    sv:run(1.2)
-    F.layDown(sv, bike)
-    sv:run(1)
-    for _, s in ipairs(sv.sounds) do
-        T.ok(not s.name:find("metal_box_impact"), "no crash sound with the server muted")
+    -- The same crash with the sounds on and off: on, it is heard, or off proves nothing.
+    local function oneShots(on)
+        local sv = F.server()
+        local E = sv.env
+        T.ok(E.GetConVar("bmx_sounds"):GetBool(), "defaults to on")
+        E.GetConVar("bmx_sounds"):SetString(on)
+        local bike = F.bike(sv)
+        sv:run(0.5)
+        F.scripted(sv, bike)
+        sv:run(1.2)
+        F.layDown(sv, bike)
+        sv:run(1)
+        local n = 0
+        for _, s in ipairs(sv.sounds) do if s.name:find("^bmx/") then n = n + 1 end end
+        return n
     end
+    T.ok(oneShots("1") > 0, "sounds on: the crash is heard")
+    T.eq(oneShots("0"), 0, "nothing at all with the server muted")
 end)
 
 -- ------------------------------------------------------------------ bell
@@ -409,7 +414,7 @@ T.test("sounds: only a vehicle with a freewheel ticks when it coasts", function(
     local cl = F.client(world)
     local B = cl.env.BMX
     for id, want in pairs({ stock = true, road = true, dh = true, ebike = true,
-                            twinlink = true, fourbar = true, highpivot = true,
+                            twinlink = true, fourbar = true, highpivot = true, trail = true,
                             fixie = false, unicycle = false, penny = false, city = false,
                             emoto = false, dirtbike = false, moped = false,
                             skateboard = false, scooter = false, skates = false }) do
@@ -446,7 +451,8 @@ T.test("sounds: tyres hum, urethane grinds, and decks land as wood and metal", f
     T.eq(B.LandSoundKey(B.Bikes.stock, "land_hard"), "land_hard", "a BMX lands on its tyres")
     T.eq(B.LandSoundKey(B.Bikes.skateboard, "land_soft"), "land_wood", "a skateboard lands on its maple deck")
     T.eq(B.LandSoundKey(B.Bikes.scooter, "land_soft"), "land_metal", "a scooter on its metal deck")
-    for _, key in ipairs({ "roll", "roll_wheel", "tick", "land_wood", "land_metal" }) do
+    T.eq(B.LandSoundKey(B.Bikes.skates, "land_hard"), "land_skate", "a skater on two boots, not on tyres")
+    for _, key in ipairs({ "roll", "roll_wheel", "tick", "land_wood", "land_metal", "land_skate" }) do
         T.ok(B.Sounds[key], key .. " is in the table")
     end
     -- The rolling loops are the addon's own, and carry a loop cue.

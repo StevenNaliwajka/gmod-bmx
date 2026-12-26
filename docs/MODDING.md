@@ -54,7 +54,9 @@ own puts the icon in its own `materials/entities/`.
 | `scoreMult` | A number above 0 and at most 10 that multiplies every trick the vehicle scores (the road bike's is 1.5). Applied once, in `ENT:AwardTricks`, so the score, the callout, `BMX_TrickLanded` and the combo's chain all see the same number. |
 | `barStyle` | `"flat"` (the default), `"drop"` or `"swept"`: the shape of the procedurally drawn bars. |
 | `look` | `"bmx"`: draw the built-in detailed BMX model (`cl_bikegeo.lua`, scaled to the bike's wheelbase and wheel radius) instead of the simple bike. The stock BMX, cruiser and mini set it; leave it out for a bike that is not BMX-shaped. |
+| `livery` | What is written on its frame and tyres, by the name of one of ours (`"road"`, `"cruiser"`, ...: `cl_livery.lua`). Absent, a bike drawn with one of our models gets that model's; the `"bmx"` look gets `"plain"`, which names no wheel size. |
 | `basket` | `{ mins = Vector, maxs = Vector, maxMass = kg, hold = u/s^2 }` (G12): a box in chassis space that small props ride in. `mins` and `maxs` are required (`maxs` above and beyond `mins` on every axis); `maxMass` (default 12) is the heaviest prop it takes, `hold` (default 1500) the acceleration the load stays in through. Checked at registration like the rest. See "The basket" below. |
+| `lockAt` | `{ round = "its rear stays", at = Vector, legs = Vector, pitch = degrees }`: where the bike lock is drawn while the vehicle is locked (`cl_lock.lua`). `at` is the middle of the lock's crossbar from the REAR axle (x forward, y left, z up), `legs` the way the shackle runs from it (default `Vector(0, -1, 0)`, across to the right), `pitch` turns it about those legs. Left out, the lock goes through the rear wheel just ahead of its hub. Our own vehicles' are in `BMX.LockAnchors`; `tests/test_lock.lua` measures each against the built model. |
 
 ### Gears
 
@@ -198,7 +200,7 @@ A vehicle that says nothing gets: `balance = "none"`, `drive = { kind = "none" }
 | `drive` | `{ kind = "pedal" }` (the bike's legs and stamina, from the config's `Drive`), `{ kind = "coaster" }` (the same, a coaster brake: freewheeling, S is the brake and, with the `bike_rearonly` map, that is all there is), `{ kind = "fixed" }` (a fixed gear, below; `reverse = true` makes S pedal backwards at any speed instead of skidding, which is a unicycle's only brake), `{ kind = "front-direct" }` (G13: the pedal drive on whichever wheel is the drive wheel, the front's, for a penny-farthing), `{ kind = "throttle", torque = N, maxSpeed = N }` (a motor whose torque falls to nothing at `maxSpeed`), `{ kind = "push", torque = N, maxSpeed = N, kickInterval = N }` (a skateboard rider's kick: `torque` is the speed one kick adds at a standstill, u/s, falling to nothing at `maxSpeed`, one kick every `kickInterval` seconds while the throttle is held; also the foot-drag brake and the kick-turn; add `footBrake = false` to drop both, for a vehicle that brakes with its wheel, as the scooter does), `{ kind = "stride", torque = N, maxSpeed = N, strideInterval = N }` (the skates' alternating strides: the same cycle as `push`, the legs taking turns) or `{ kind = "none" }`. `pedal`, `fixed`, `coaster`, `front-direct` and `throttle` need at least one wheel with `drive = true`. The motor kinds `assist` (an e-bike), `engine` (petrol) and `throttle` with `battery` / `regen` / `motorRatio` (the e-moto) are described under "Motor vehicles" below; `assist` and `engine` need a drive wheel. |
 | `seats` | `{ rider = {...}, pegs = {...}, child = {...} }` (G11): the vehicle's seats, each `{ model, offset, angles, massFactor, pedals }` with every key optional (an empty table is all defaults). `rider` is always there; omitted, it is the config's `Chassis.seatOffset` and `seatAngles`. `pegs` seats a second player on the rear pegs, `child` in a child seat. `offset` may be a `Vector` or a function of the config (so a seat can follow a frame's size); `massFactor` is the passenger's mass as a fraction of the bike's own `Chassis.mass` (default 0.6 on the pegs, 0.25 in the child seat). The old list form, `{ { model, offset, angles } }`, is still the rider's seat. Checked at registration: an unknown seat or key, a bad type, a `massFactor` outside 0-2. `pedals = true` (G13) says the person in that seat pedals too, and their torque adds to the driver's (a tandem's stoker; see "The odd ones" below). See "Passengers" below. |
 | `input` | An id in `BMX.InputMaps`: `"bike"`, `"drive"`, `"road"`, `"bike_rearonly"`, `"unicycle"`, `"penny"`, or one you register. |
-| `drawer` | An id in `BMX.Drawers` (`cl_oddbikes.lua`, G13): the vehicle draws itself in code instead of the stock bike's shape, handed the entity's own drawing primitives (`BMX.Draw`: `tube`, `joint`, `solid`, `ring`, the wheel and the axle trace). Shipped: `"unicycle"`, `"pennyfarthing"`, `"tandem"`. A drawer records `ent.ikTargets` (`rFoot`, `lFoot`, `rHand`, `lHand`) for the rider's IK. |
+| `drawer` | An id in `BMX.Drawers` (`cl_oddbikes.lua`, G13): the vehicle draws itself in code instead of the stock bike's shape, handed the entity's own drawing primitives (`BMX.Draw`: `tube`, `joint`, `solid`, `ring`, the wheel and the axle trace). Shipped: `"unicycle"`, `"pennyfarthing"`, `"tandem"`. A drawer records `ent.ikTargets` (`rFoot`, `lFoot`, `rHand`, `lHand`) for the rider's IK. It passes the wheel's place in the vehicle's wheel list as the axle trace's last argument (`BMX.Draw.axle(ent, mount, radius, i)`), or its tyres leave no marks and raise no dust. |
 | `pose` | An id in `BMX.PoseSets` (the rider's pose on the client): `"bike"`, `"seated"`, `"road"` (tucked over the drops), `"upright"` or `"unicycle"`. |
 | `tricks` | `"all"` or a list of registered trick ids. Limits what is scored from motion: the flips and turns, the held wheelie and stoppie, and registered custom ticks. |
 | `grindPoints` | `false` (cannot grind) or `{ crank = Vector or fn(cfg), pegs = { y, z, x = { ... } } or fn(cfg), moves = fn }`: where a pipe is looked for and ridden on, where the pegs are on an edge, and optionally `moves(ent, st, rail, dh, vel)`, called when a rail is found, which answers with the move (`{ id, name, mult, yaw, pitch, signed, reverse, crank = Vector, peg = fn(side) -> Vector }`: which point of the vehicle rides the rail, how it is turned and pitched, what it is called and the multiple of the grind rate it pays) or `nil` for no grind here. The skateboard's ten grinds and slides are one (`BMX.Board.GrindMoves`). |
@@ -440,17 +442,71 @@ to pop off. Spins in the air pay on the landing (a 180, a 360), and a landing ac
 travel, or from too high, is a bail. Not done yet: makio, topside, royale, unity and
 frontside grinds, flips and grabs, and the wall ride.
 
+## Selling a bike (DarkRP and other shops)
+
+Every vehicle is an ordinary entity, so a shop that sells entities can sell it. The class is
+`bmx_` and the vehicle's id (`bmx_road`, `bmx_dirtbike`, `bmx_scooter`...); the stock BMX is
+`bmx_base`. The skateboard, the skates and the lock are weapons: `weapon_bmx_board`,
+`weapon_bmx_skates`, `weapon_bmx_lock`.
+
+**DarkRP**, in `darkrpmodification/lua/darkrp_customthings/entities.lua`:
+
+```lua
+DarkRP.createEntity("BMX", {
+    ent = "bmx_base",
+    model = "models/props_junk/wood_crate001a.mdl",   -- only the F4 menu's picture
+    price = 500,
+    max = 1,
+    cmd = "buybmx",
+})
+```
+
+and in `shipments.lua`, for the ones that are weapons:
+
+```lua
+DarkRP.createShipment("Inline skates", {
+    model = "models/props_junk/Shoe001a.mdl",
+    entity = "weapon_bmx_skates",
+    price = 300, amount = 1,
+    separate = true, pricesep = 300, noship = true,
+})
+```
+
+A bike bought this way belongs to its buyer: it counts toward `bmx_max_per_player`, and only
+they (or an admin) can lock it. The shop's own `max` still applies on top. A purchase does not
+ask the spawn menu's rules, so `bmx_allow_motor 0` and the other switches do not stop a shop
+from selling what it lists.
+
+**Any other shop**: create it, then say whose it is.
+
+```lua
+local bike = ents.Create("bmx_road")
+bike:SetPos(pos)
+bike:Spawn()
+BMX.SetOwner(bike, ply)      -- server; false if it is not one of ours
+```
+
+To stop players getting bikes for free, turn off spawning for them in your admin mod, or answer
+`false` from `BMX_CanSpawn` and the gamemode's `PlayerSpawnSENT`.
+
 ## 2. Tricks
 
 Tricks are scored by name and points: a trick is `{ name = "Backflip", count = 1,
 points = 500 }`, possibly with extra fields (see `BMX_TrickLanded`).
 
-**`BMX.RegisterTrick` will be the trick API.** It is being built (in
-`sh_tricks.lua`) and is not in this release; until it is, a trick cannot be
-added from outside. Once it exists, registered tricks reach
-`BMX_TrickLanded` exactly as the built-in ones do, with a stable `trick.id`,
-which is also what SKATE matches on. This file will gain its section when it
-lands.
+**`BMX.RegisterTrick{ id, name, input, points, kind, ... }`** (`sh_tricks.lua`, whose head
+comment has every field) adds one; the built-in tricks are registered the same way. Three
+of its fields say where a trick is shown, and never change what scores:
+
+| Field | What it does |
+|---|---|
+| `families = { "board" }` | The guide (`/guide`) lists the trick only for vehicles of these families. Without it, for every vehicle whose `tricks` allow it, and `tricks = "all"` allows everything. |
+| `fits = function(def) return bool end` | The same question asked of the vehicle's registration (the fixie's two, a stoppie with no front brake). |
+| `look = "flip"` | The glyph and colour of its chip in the trick HUD: `spin`, `flip`, `grind`, `manual`, `grab` or `air`. Without it, from `kind` and `axis`. |
+
+`inputs = { board = "..." }` gives the keys on another family where they differ from
+`input`. `BMX.TricksFor(def)` is the tricks a vehicle's guide lists, `BMX.ControlsFor(def)`
+its controls, read off its input map's labels.
 
 ## 3. Hooks
 
@@ -697,6 +753,12 @@ trick bot are not part of this addon: they are the **BMX (Mode)** gamemode
 
 *Client.* The local rider just landed something; the callout is on its way up.
 
+### `BMX_LanguageChanged` (code)
+
+*Client.* The player's language is now `code` (`"en"`, `"zh-cn"`): their
+`gmod_language` or their `bmx_language` setting changed, or a table was added for
+the one in use. Build again whatever text you keep. See section 5.
+
 ## 4. Commands for server owners
 
 | Command | |
@@ -704,3 +766,32 @@ trick bot are not part of this addon: they are the **BMX (Mode)** gamemode
 | `bmx_scoring 0\|1`, `bmx_combos 0\|1` | Turn scoring or combos off. |
 | `bmx_combo_variety 0\|1` | 1 (default): a trick repeated in one combo adds less to it each time and nothing after the fourth. 0: every repeat counts in full. |
 | `bmx_max_per_player N` | Bikes per player. |
+
+## 5. Text in the player's language
+
+The English text is the key, as in gettext, and it stays in the code where it is.
+A text with no translation is shown in English, so nothing you leave out breaks.
+
+| Call | |
+|---|---|
+| `BMX.L("Seat height")` | The text in the player's language. On the server: the English. |
+| `BMX.L("Bike %s is locked", name)` | Looked up first, then filled in. Never join a sentence from pieces. |
+| `BMX.LC("trick", "Idle")` | A word with two meanings: translated under `trick::Idle`. |
+| `BMX.TrickText(name)` | A trick's name for drawing. Everything else about a trick uses the English name. |
+| `BMX.Tell(ply, pattern, ...)` | *Server.* A chat line, `[BMX] ...`, that each reader sees in their own language. `ply` is a player, a list of them, or `nil` for the server console (English). |
+| `BMX.TellAll(pattern, ...)`, `BMX.TellAs(tag, ply, pattern, ...)` | To everybody; with a tag of your own in place of `BMX`. |
+| `BMX.T("Road Bike")` | Marks a value given to `Tell` or `L` as a text to translate too. A plain string (a player's name) is left as it is. |
+| `BMX.AddLanguage("zh-cn", "name", { ["English"] = "..." })` | *Client.* Adds your words to a language, or a new language, which then shows in the settings. |
+| `BMX.LangPhrase("my.key", "English")` | *Client.* `language.Add` for text the engine looks up (`#my.key`), said again when the language changes. |
+
+Translate where text is drawn or put in a panel, not in a registry: names and
+descriptions in `BMX.RegisterBike`, `BMX.RegisterTrick` and `BMX.Settings.Add` are
+given in English and translated when they are shown. A function that refuses with
+a reason can `return false, BMX.L("the park is full (%d)", n)`: it is a plain
+English string, and `BMX.Tell(ply, "%s", BMX.T(why))` still sends it in parts.
+
+`BMX.Tell` is `ply:ChatPrint` with the English line for everybody who plays in English,
+for bots, for a player who is still joining and for one whose `ChatPrint` another addon
+has replaced. Only a player whose game uses a translation gets the line over a net
+message. That carries up to 8 values, `%s`, `%d` and `%f` placeholders and 480 bytes a
+text: a longer value is cut, and any other line is shown to them in English.

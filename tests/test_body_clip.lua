@@ -34,8 +34,9 @@
 
     TODAY'S CLIPS. The animation has many (the style poses especially): KNOWN lists
     each, as "who part into what" and how deep at worst, and the test holds the line --
-    a clip not in KNOWN, or deeper than KNOWN says by more than MARGIN, fails; one gone
-    is printed. KNOWN is tests/data/body_clip_known.lua, written by BMX_CLIP_REPORT=1
+    a clip not in KNOWN, or deeper than KNOWN says by more than MARGIN, fails; and
+    so does one that is gone by more than MARGIN, until it is taken off the list, or it
+    could come back as deep as it ever was and pass. KNOWN is tests/data/body_clip_known.lua, written by BMX_CLIP_REPORT=1
     for the vehicles that run (so a fix is a diff of that file). BMX_CLIP_STRICT=1
     fails on every clip, known or not: the goal.
     BMX_CLIP_DUMP=1 prints every contact, under the tolerance too. BMX_CLIP_SHOTS=dir
@@ -63,7 +64,7 @@ local PI = math.pi
 local sqrt = math.sqrt
 local TOL_VEHICLE = 0.75
 local TOL_BODY = 1.0
-local MARGIN = 0.1           -- a known clip deeper than KNOWN by more than this fails
+local MARGIN = 0.1           -- a known clip deeper than KNOWN by more than this fails, or gone by more
 local DUMP = os.getenv("BMX_CLIP_DUMP") == "1"
 local REPORT = os.getenv("BMX_CLIP_REPORT") == "1"
 local STRICT = os.getenv("BMX_CLIP_STRICT") == "1"
@@ -293,7 +294,7 @@ local function newRide(id)
     local E, B = cl.env, cl.env.BMX
     MF.enable(cl)
     local R = setmetatable({ id = id, sv = sv, world = world, cl = cl, E = E, B = B, def = B.Vehicles[id],
-        rec = BC.recorder(cl), people = {}, worst = {}, order = {}, shots = 0, set = BC.load() }, Ride)
+        rec = BC.recorder(cl), people = {}, worst = {}, ridden = {}, order = {}, shots = 0, set = BC.load() }, Ride)
     world.dt = 1 / 20
     cl.localPlayer = sv:player("Looker")
     return R
@@ -357,6 +358,9 @@ function Ride:shot(label)
     end
     local hits = BC.check(people, self.rec, { set = self.set, label = label })
     for _, h in ipairs(hits) do
+        if not self.styling and h.depth > (h.body and TOL_BODY or TOL_VEHICLE) then
+            self.ridden[#self.ridden + 1] = string.format("%s %s into %s %.2f, at %s", h.who, h.part, h.with, h.depth, label)
+        end
         -- (one entry a vehicle GROUP, its material noted: "frame (seat)")
         local key = h.who .. " " .. h.part .. " into " .. (h.body and h.with or h.group)
         local w = self.worst[key]
@@ -533,6 +537,7 @@ end
 -- can-can's leg takes a second to come over the top tube), another where it ends up.
 local function styles(R, names)
     local B, ent = R.B, R.ent
+    R.styling = true
     ent:SetGrounded(false)
     for _, name in ipairs(names) do
         ent:SetTrickBits(B.PoseIDs[name] * 65536)
@@ -546,6 +551,7 @@ local function styles(R, names)
     ent:SetTrickBits(0)
     R:settle(0.3)
     ent:SetGrounded(true)
+    R.styling = false
 end
 
 -- A BIKE (a motorbike too): a whole pedal stroke seated, standing and in the attack
@@ -782,10 +788,14 @@ end
 -- where there are pegs, a tandem's stoker on theirs, a child in the child seat.
 --------------------------------------------------------------------------
 local RIDES = {}
-for _, id in ipairs({ "stock", "cruiser", "dh", "twinlink", "fourbar", "highpivot", "fixie", "mini", "road", "tandem", "city",
+for _, id in ipairs({ "stock", "cruiser", "dh", "twinlink", "fourbar", "highpivot", "trail", "fixie", "mini", "road", "tandem", "city",
                       "penny", "unicycle", "ebike", "dirtbike", "emoto", "moped" }) do
     RIDES[#RIDES + 1] = { id = id, name = id, scen = S.bike }
 end
+-- CLEAN: nothing of the rider goes into anything in any pose but the style poses. The known
+-- list keeps only the deepest shot of each clip, so a calf in the frame on every pedal stroke
+-- is not seen there behind the same calf deeper in a tabletop: the trail bike's was.
+local CLEAN = { trail = true }
 RIDES[#RIDES + 1] = { id = "scooter", name = "scooter", scen = S.scooter }
 RIDES[#RIDES + 1] = { id = "skateboard", name = "skateboard regular", scen = function(R) S.board(R, false) end }
 RIDES[#RIDES + 1] = { id = "skateboard", name = "skateboard goofy", scen = function(R) S.board(R, true) end }
@@ -801,13 +811,73 @@ T.test("body clip: every vehicle a player rides is ridden here", function()
     end
 end)
 
+-- The known clips that are fixed and still listed: no longer over the tolerance, and
+-- shallower than the list says by more than MARGIN. (One listed a hair over the tolerance
+-- can read a hair under it on another machine: that is rounding, not a fix.) `clips` is
+-- every contact, those under the tolerance too.
+local function fixed(known, clips)
+    local now, out = {}, {}
+    for _, w in ipairs(clips) do now[w.key] = w end
+    for key, k in pairs(known) do
+        local w = now[key]
+        local depth = w and w.depth or 0
+        if not (w and depth > (w.body and TOL_BODY or TOL_VEHICLE)) and k.depth - depth > MARGIN then out[#out + 1] = key end
+    end
+    table.sort(out)
+    return out
+end
+
+T.test("body clip: a clip that is gone has to leave the known list, rounding apart", function()
+    local known = { a = { depth = 2 }, b = { depth = 1.04 }, c = { depth = 0.8 }, d = { depth = 3 }, e = { depth = 1.05 } }
+    local list = fixed(known, {
+        { key = "b", depth = 0.98, body = true },      -- 0.06 under where it was: rounding
+        { key = "c", depth = 0.3 },                    -- fixed, though it was only just over
+        { key = "d", depth = 1.2, body = true },       -- shallower, and still a clip
+        { key = "e", depth = 1.01, body = true },
+    })                                                 -- (and a does not touch at all)
+    T.eq(table.concat(list, ","), "a,c", "what has to go")
+end)
+
 local function line(w)
     local what = w.mat and not w.body and (" (" .. w.mat .. ")") or ""
     return string.format("%s%s %.2f, at %s", w.key, what, w.depth, w.label)
 end
 
+-- THE SAME RIDE EVERY RUN. LuaJIT seeds its string hash afresh in each process, so what
+-- pairs() over named keys gives comes in another order every run; two poses blended into
+-- each other then land a little apart, and a clip near the tolerance was there on one run
+-- and not on the next. A ride walks its named keys in order, so its depths can be held to.
+local plainPairs = pairs
+local function orderly(t)
+    local names, rest = {}, {}
+    for k in plainPairs(t) do
+        if type(k) == "string" then names[#names + 1] = k else rest[#rest + 1] = k end
+    end
+    if #names < 2 then return plainPairs(t) end
+    table.sort(names)
+    local n, i = #rest, 0
+    return function()
+        while true do
+            i = i + 1
+            local k = rest[i]
+            if i > n then k = names[i - n] end
+            if k == nil then return nil end
+            local v = t[k]
+            if v ~= nil then return k, v end       -- (taken out while it was being walked)
+        end
+    end
+end
+local function inOrder(fn)
+    return function()
+        _G.pairs = orderly
+        local ok, err = xpcall(fn, debug.traceback)
+        _G.pairs = plainPairs
+        if not ok then error(err, 0) end
+    end
+end
+
 for _, r in ipairs(RIDES) do
-    T.test("body clip: " .. r.name, function()
+    T.test("body clip: " .. r.name, inOrder(function()
         local t0 = os.clock()
         local R = newRide(r.id)
         if not r.worn then
@@ -820,23 +890,26 @@ for _, r in ipairs(RIDES) do
         R:writeShots(r.name)
         T.eq(#R.cl.errors, 0, r.name .. ": no errors: " .. table.concat(R.cl.errors, " | "))
 
+        if CLEAN[r.name] then
+            local bad = {}
+            for _, l in ipairs(R.ridden) do if l:find("^rider ") then bad[#bad + 1] = l end end
+            T.eq(#bad, 0, r.name .. ": the rider clips just riding: " .. table.concat(bad, "; "))
+        end
+
         -- AGAINST WHAT IS KNOWN
         local known = KNOWN[r.name] or {}
-        local clips = R:clips(DUMP)
-        local seen, new, worse, held = {}, {}, {}, {}
+        local clips = R:clips(true)
+        local new, worse, held = {}, {}, {}
         for _, w in ipairs(clips) do
             local over = w.depth > (w.body and TOL_BODY or TOL_VEHICLE)
             if over then
-                seen[w.key] = true
                 local k = known[w.key]
                 if not k then new[#new + 1] = w
                 elseif w.depth > k.depth + MARGIN then worse[#worse + 1] = w
                 else held[#held + 1] = w end
             end
         end
-        local gone = {}
-        for key in pairs(known) do if not seen[key] then gone[#gone + 1] = key end end
-        table.sort(gone)
+        local gone = fixed(known, clips)
         print(string.format("    %s: %d shots, %.1fs; %d clips (%d known, %d new, %d deeper), %d known ones gone",
             r.name, R.shots, os.clock() - t0, #held + #new + #worse, #held, #new, #worse, #gone))
         for _, w in ipairs(DUMP and clips or {}) do print("      " .. line(w)) end
@@ -845,13 +918,16 @@ for _, r in ipairs(RIDES) do
         end
         for _, w in ipairs(new) do print("      NEW: " .. line(w)) end
         for _, w in ipairs(worse) do print(string.format("      DEEPER than the known %.2f: %s", known[w.key].depth, line(w))) end
-        for _, key in ipairs(gone) do print("      gone (BMX_CLIP_REPORT=1 drops it from the known list): " .. key) end
+        for _, key in ipairs(gone) do print("      GONE: " .. key) end
         if REPORT then
-            -- (rounded UP to the hundredth: the depth as measured passes against it)
+            -- (rounded UP to the hundredth: the depth as measured passes against it. One that
+            -- reads a hair deeper than it is listed keeps its line, or each run of this would
+            -- let it in by up to MARGIN more.)
             local rows = {}
             for _, w in ipairs(clips) do
+                local k = known[w.key]
                 if w.depth > (w.body and TOL_BODY or TOL_VEHICLE) then
-                    rows[w.key] = { depth = math.ceil(w.depth * 100) / 100,
+                    rows[w.key] = k and w.depth > k.depth and w.depth <= k.depth + MARGIN and k or { depth = math.ceil(w.depth * 100) / 100,
                                     at = w.label .. (w.mat and not w.body and (", " .. w.mat) or "") }
                 end
             end
@@ -866,6 +942,7 @@ for _, r in ipairs(RIDES) do
         end
         T.eq(#new, 0, r.name .. ": clips nobody has seen before: " .. list(new))
         T.eq(#worse, 0, r.name .. ": known clips gone deeper: " .. list(worse))
+        T.eq(#gone, 0, r.name .. ": fixed, and still on the known list (BMX_CLIP_REPORT=1 takes it off): " .. table.concat(gone, "; "))
         if STRICT then T.eq(#held, 0, r.name .. ": BMX_CLIP_STRICT, and it still clips: " .. list(held)) end
-    end)
+    end))
 end

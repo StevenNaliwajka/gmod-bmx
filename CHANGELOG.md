@@ -5,6 +5,50 @@ The top entry is always the version in `lua/autorun/bmx_init.lua`
 Workshop has it yet, because `main` and the test server move ahead of Steam:
 a Workshop update goes out only when the owner says so.
 
+## 1.5.0 -- not on the Workshop yet
+
+**A trail bike, sounds for everything, a new trick display, parks that look built, and time trials**
+
+New to ride and to grind
+- Trail Bike: a hardtail mountain bike with 29-inch wheels, a suspension fork and eight gears. It climbs and hops better than the downhill bikes
+- Three park pieces to grind, each in three lengths: a bench, a picnic table and a jersey barrier, and a ready-made park with them, City spot (`bmx_park_preset city_spot`)
+- The downhill bikes can wheelie: lean back and pedal
+
+Sounds
+- Inline skates are no longer silent: wheels, brake, grinds, pushes, landings and falls, your own and other players'
+- Skateboards and scooters: ollie pops, pushes, and landings on a wooden or metal deck
+- Bikes have their own skid, landing, bunny hop and crash sounds instead of base-game ones; dirt, grass and sand sound different from tarmac
+- Grinds sound like what you are on: ringing steel on rails and coping, gritty on concrete
+- The dirt bike is kick-started and switched off, the moped catches off its pedals
+- Big drops sound like big drops: every landing used to play the soft sound
+
+Tricks and controls
+- New trick and combo display: a chip for every trick you land, what the combo is worth, and a bar that drains while you can still link the next one (`bmx_trick_hud 0` hides it)
+- Type /guide in chat, or press Controls in the /bike window: the controls and tricks of the vehicle you are on, and only its own
+- The combo stays up through a long grind or manual, and getting off with one open shows what it paid
+
+How it looks
+- Ramps, ledges and rails look built: plywood with seams and screws, timber frames, steel plates, worn coping, chipped concrete. They ride as before (`bmx_park_detail 0` for plain colours)
+- Skids leave tyre marks, dirt and grass kick up dust, hard landings puff, crashes throw sparks or clods (Options > BMX > Display > Riding effects)
+- Every vehicle has its own frame graphic and tyre lettering, with the right wheel size
+- The bike lock is one yellow U-lock everywhere, round a real part of each vehicle; locked boards and scooters show theirs
+- The bike rental is a proper kiosk with a lit sign, an awning and a picture of every vehicle. It is still free
+- The BMX Park tool picks pieces, sizes and kinds from pictures, and the weapon selector shows the skateboard, the skates and the lock
+
+For servers and modders
+- Menus, the HUD, the guide and chat can be translated, and follow your game's language or the one picked under Options > BMX (`bmx_language`). `BMX.L`, `BMX.Tell` and `BMX.AddLanguage` do the same for other addons: docs/MODDING.md
+- Bikes sold by DarkRP and other shops belong to whoever bought them: docs/MODDING.md, "Selling a bike"
+
+Fixed
+- Replays (J) show the bikes and riders on maps without a 3D skybox, Petopia among them, where they showed an empty park
+- Riding into a bar or a rail that stays put no longer kicks the bike up now and then
+- Watching a replay or a filmer camera from the saddle no longer blames another camera addon in chat, and no longer errors every frame with some of them
+- You no longer lose your board if you pick it up while dead, or on a server that does not let you hold it
+- The BMX Park tool showed raw text like #tool.bmx_park.left instead of its instructions
+- `bmx_hud 0` hides trick names and the combo too, as it always said
+
+1.4.10 and 1.4.11 are not on the Workshop either, so the next update carries all three.
+
 ## 1.4.11 -- not on the Workshop yet
 
 **Three more downhill bikes, stamina off, and your body in first person**
@@ -16,8 +60,6 @@ a Workshop update goes out only when the owner says so.
 - Stamina can be switched off: Options > BMX > Server > How the bike rides > Stamina (`bmx_stamina 0`), and SHIFT sprints for as long as you hold it (credit: camel_please)
 - First-person body view: Options > BMX > Camera > First-person body (`bmx_cam_body 1`) with first person on. You see your own arms, legs and tricks from the rider's eyes, and your head is still there for everyone else (credit: yermachello)
 - Full-body first-person addons (such as FPV System) no longer leave the rider headless or the camera in the wrong place while riding: with one on, BMX's first person switches to the body view by itself
-
-1.4.10 is also not on the Workshop yet, so the next update carries both.
 
 ## 1.4.10 -- not on the Workshop yet
 

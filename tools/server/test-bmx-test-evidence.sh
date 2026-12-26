@@ -20,3 +20,30 @@ evidence >/dev/null 2>&1
 n=$(ls "$T/keep"/wedge-*.log | wc -l)
 [ "$n" -eq 10 ] || { echo "FAIL: expected 10 kept, got $n"; exit 1; }
 echo "ok bmx-test evidence()"
+
+# wait_for_addon(): a start that hangs before any Lua is made again, one the addon broke is not.
+fn="$(sed -n '/^wait_for_addon() {/,/^}/p' "$HERE/bmx-test")"
+[ -n "$fn" ] || { echo "FAIL: no wait_for_addon() in bmx-test"; exit 1; }
+eval "$fn"
+sleep() { :; }
+say() { echo "say $*"; }
+die() { echo "die $*"; exit 2; }
+UNIT=gmod; BOOT_TIMEOUT=6; BOOT_TRIES=3; ADDON_DIR="$T/addon"
+# A stand-in server: what start number N writes to the console is in $T/start.N.
+systemctl() {
+  [ "$1" = restart ] || return 0
+  n=$(($(cat "$T/starts") + 1)); echo "$n" > "$T/starts"; cp "$T/start.$n" "$CONSOLE"
+}
+begin() { echo 0 > "$T/starts"; systemctl restart; }
+hung="Network: IP 192.0.2.1, mode MP"
+want() { # want <what> <exit> <starts> <text>
+  [ "$rc" = "$2" ] && [ "$(cat "$T/starts")" = "$3" ] && grep -q "$4" <<<"$out" \
+    || { echo "FAIL: $1: exit $rc, $(cat "$T/starts") starts: $out"; exit 1; }
+}
+for i in 1 2 3; do echo "$hung" > "$T/start.$i"; done
+begin; rc=0; out="$(wait_for_addon 2>&1)" || rc=$?; want "hung three times" 2 3 "no Lua ran"
+echo "[BMX] 1.5.0 loaded (server)" >> "$T/start.2"
+begin; rc=0; out="$(wait_for_addon 2>&1)" || rc=$?; want "hung once" 0 2 "addon loaded"
+echo "[ERROR] addons/bmx/lua/bmx/sh_bikes.lua:12: unexpected symbol" >> "$T/start.1"
+begin; rc=0; out="$(wait_for_addon 2>&1)" || rc=$?; want "a Lua error" 2 1 "never finished"
+echo "ok bmx-test wait_for_addon()"

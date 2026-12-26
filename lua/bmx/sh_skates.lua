@@ -45,7 +45,8 @@ local B = BMX.Board
 -- The vehicle's id and its weapon's class, and the flags the server networks about the
 -- skater (sv_skates.lua writes them, cl_skates.lua reads them), here so both agree.
 S.ID, S.Class = "skates", "weapon_bmx_skates"
-S.Flag = { ground = 1, brake = 2, grind = 4, crouch = 8 }
+-- (`heel`: braking on the heel pad, which is heard but has no pose; `brake` is the T-stop.)
+S.Flag = { ground = 1, brake = 2, grind = 4, crouch = 8, heel = 16 }
 
 local abs, min, max, sqrt, floor, cos, sin, atan2 = math.abs, math.min, math.max, math.sqrt, math.floor, math.cos, math.sin, math.atan2
 local PI, TAU = math.pi, math.pi * 2
@@ -698,7 +699,7 @@ end
 
 for _, id in ipairs(S.GrindOrder) do
     local g = S.Grinds[id]
-    BMX.RegisterTrick{ id = id, name = g.name, kind = "grind",
+    BMX.RegisterTrick{ id = id, name = g.name, kind = "grind", families = { "skates" },
         points = BMX.Config.Grind.pointsPerSec * g.mult, input = g.input }
 end
 

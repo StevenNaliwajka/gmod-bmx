@@ -126,8 +126,9 @@ function BMX.Passenger.CanToggleChild(ent, ply)
 end
 
 if properties and properties.Add then
+    BMX.LangPhrase("bmx.child_seat", "Child seat")
     properties.Add("bmx_childseat", {
-        MenuLabel = "Child seat",
+        MenuLabel = "#bmx.child_seat",
         Type      = "toggle",
         Order     = 1810,
         Filter = function(self, ent, ply)

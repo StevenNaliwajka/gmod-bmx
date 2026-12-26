@@ -1,0 +1,3 @@
+# Spawn-menu pictures that are NOT yet shot in game (tools/icons/README.md, "Until it is shot").
+# One class per line. A picture listed here is a render of the real mesh made without the game, or is
+# older than its entry's look. The upload scripts refuse to publish while any class is listed.

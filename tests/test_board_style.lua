@@ -221,6 +221,92 @@ T.test("carry: dropping a board respects bmx_allow_boards and the per-player lim
     T.ok(E.BMX.BoardCarry.Drop(ply), "back on")
 end)
 
+-- A board on the ground in front of a player who aims at it, for the pick-up cases.
+local function boardAhead(sv, ply)
+    local E = sv.env
+    local e = E.ents.Create("bmx_skateboard")
+    e:SetPos(ply:GetPos() + E.Vector(40, 0, 0))
+    e:Spawn()
+    e.BMXOwner = ply
+    ply._eyeTrace = { Hit = true, Entity = e, HitPos = e:GetPos(), HitNormal = E.Vector(0, 0, 1) }
+    return e
+end
+
+T.test("carry: a board is not lost by a player who cannot hold it: dead, or refused the weapon", function()
+    local sv = F.server()
+    local E = sv.env
+    local C = E.BMX.BoardCarry
+    local ply = sv:player("Skater")
+    local e = boardAhead(sv, ply)
+
+    ply.Alive = function() return false end
+    T.eq(C.PickUp(ply, e), false, "a dead player picks nothing up")
+    T.ok(E.IsValid(e), "the board stays where it is")
+    T.ok(not ply:HasWeapon("weapon_bmx_board"), "and nothing was given")
+    ply.Alive = nil
+
+    -- A loadout addon that says no: Give makes nothing, or makes one the player never gets.
+    local give, removed = ply.Give, 0
+    ply.Give = function() return E.NULL end
+    T.eq(C.PickUp(ply, e), false, "refused")
+    T.ok(E.IsValid(e), "the board stays")
+    ply.Give = function() return { IsValid = function() return true end, Remove = function() removed = removed + 1 end } end
+    T.eq(C.PickUp(ply, e), false, "refused, with a weapon made")
+    T.ok(E.IsValid(e), "the board stays")
+    T.eq(removed, 1, "and the weapon nobody holds is not left as a second board")
+
+    ply.Give = give
+    T.ok(C.PickUp(ply, e), "allowed again, it is picked up")
+    T.ok(ply:HasWeapon("weapon_bmx_board") and not E.IsValid(e), "in hand, off the ground")
+end)
+
+T.test("carry: bmx_pickup_board takes the board aimed at, and does nothing for the console or a dead player", function()
+    local sv = F.server()
+    local E = sv.env
+    local ply = sv:player("Skater")
+    local e = boardAhead(sv, ply)
+    sv:command("bmx_pickup_board", E.NULL)
+    T.ok(E.IsValid(e), "the console has no arm to carry it under")
+    ply.Alive = function() return false end
+    sv:command("bmx_pickup_board", ply)
+    T.ok(E.IsValid(e), "nor has a dead player")
+    ply.Alive = nil
+    sv:command("bmx_pickup_board", ply)
+    T.ok(not E.IsValid(e), "picked up")
+    T.ok(ply:HasWeapon("weapon_bmx_board"), "and carried")
+    -- another player's board, aimed at, stays
+    local other = sv:player("Other")
+    local theirs = boardAhead(sv, other)
+    ply:StripWeapon("weapon_bmx_board")
+    ply:SetPos(other:GetPos())
+    ply._eyeTrace = other._eyeTrace
+    sv:command("bmx_pickup_board", ply)
+    T.ok(E.IsValid(theirs) and not ply:HasWeapon("weapon_bmx_board"), "somebody else's board is left alone")
+end)
+
+T.test("carry: bmx_give_board gives one board, through the same doors as a spawn", function()
+    local sv = F.server()
+    local E = sv.env
+    local ply = sv:player("Skater")
+    local function held()
+        local n = 0
+        for _, c in ipairs(ply._weapons or {}) do if c == "weapon_bmx_board" then n = n + 1 end end
+        return n
+    end
+    sv:command("bmx_give_board", E.NULL)
+    E.GetConVar("bmx_allow_boards"):SetString("0")
+    sv:command("bmx_give_board", ply)
+    T.eq(held(), 0, "not while boards are off")
+    E.GetConVar("bmx_allow_boards"):SetString("1")
+    E.hook.Add("PlayerSpawnSENT", "test", function() return false end)
+    sv:command("bmx_give_board", ply)
+    T.eq(held(), 0, "nor when the server refuses the spawn")
+    E.hook.Remove("PlayerSpawnSENT", "test")
+    sv:command("bmx_give_board", ply)
+    T.eq(held(), 1, "given")
+    sv:command("bmx_give_board", ply)
+    T.eq(held(), 1, "and only the one")
+end)
 
 -- A rental is the machine's: picked up, it became the player's board for good, out of
 -- the reach of the sweep that takes back what nobody rides.

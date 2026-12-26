@@ -279,6 +279,8 @@ function Wheel:Simulate(ent, phys, cfg, dt, driveTorque, brakeTorque, filter, sn
     -- exactly the error that was lifting wheelies past their balance point.
     local s, contact, edgeNormal
     if tr.Hit then
+        -- What it is standing on, for the sound of the landing (OnLanded).
+        self.groundMat, self.groundEnt = tr.MatType, tr.Entity
         s, contact = BMX.DiscContact(mountWorld, down, ent:GetRight(),
             maxLen * tr.Fraction, tr.HitNormal, radius)
         -- IS THE GROUND REALLY THERE? Far from the ray's own hit (a wheel

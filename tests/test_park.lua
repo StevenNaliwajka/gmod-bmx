@@ -58,7 +58,8 @@ end
 T.test("park: every piece, size and variant is built, and there are the shapes the goal lists", function()
     local _, _, P = server()
     local want = { "kicker", "launch", "quarterpipe", "spine", "bank", "funbox", "pyramid", "flatrail",
-        "downrail", "kinkedrail", "ledge", "hubba", "bowlcorner", "dirtjump", "dropin" }
+        "downrail", "kinkedrail", "ledge", "hubba", "bowlcorner", "dirtjump", "dropin",
+        "bench", "picnictable", "jerseybarrier" }
     for _, id in ipairs(want) do T.ok(P.Shapes[id], "shape " .. id) end
     T.eq(#P.Order, #want, "no unlisted shape")
     T.eq(#P.SIZES, 3, "S, M, L")
@@ -69,7 +70,7 @@ T.test("park: every piece, size and variant is built, and there are the shapes t
         T.ok(b and #b.hulls >= 1 and #b.faces >= 1, name(id, s, v) .. " has hulls and faces")
         T.ok(#b.hulls <= 80, name(id, s, v) .. ": " .. #b.hulls .. " hulls is too many for one piece")
     end)
-    T.eq(n, 78, "spawn menu entries")
+    T.eq(n, 87, "spawn menu entries")
 end)
 
 T.test("park: every hull is a proper convex solid: closed, with volume, no bad points", function()
@@ -307,6 +308,122 @@ T.test("park: every ledge and every length of coping is on its top and has a rea
         "ledges, coping and a manual pad are all tagged")
 end)
 
+--------------------------------------------------------------------------
+-- The street furniture (A13), with a bike on it: the shim's world is boxes, so
+-- the piece's own hulls are put in front of its traces, and the real grind code
+-- finds the edge, asks if the whole bike has room there, and holds it.
+--------------------------------------------------------------------------
+-- Lines and swept boxes in this realm also hit `b` standing at (0, 0, 0). A box is
+-- the planes moved out by it, exact on the faces and generous at the corners.
+local function standIn(sv, b)
+    local util, Vec = sv.env.util, sv.env.Vector
+    local line, hullTr = util.TraceLine, util.TraceHull
+    local hulls = facesOf(b)
+    local function through(t, res, mins, maxs)
+        local s, d = t.start, t.endpos - t.start
+        for _, faces in ipairs(hulls) do
+            local t0, t1, nrm, inside = 0, res.Fraction, nil, true
+            for _, f in ipairs(faces) do
+                local grow = 0
+                if mins then
+                    grow = -(math.min(f.n[1] * mins.x, f.n[1] * maxs.x) + math.min(f.n[2] * mins.y, f.n[2] * maxs.y)
+                        + math.min(f.n[3] * mins.z, f.n[3] * maxs.z))
+                end
+                local gap = f.d + grow - (f.n[1] * s.x + f.n[2] * s.y + f.n[3] * s.z)
+                local v = f.n[1] * d.x + f.n[2] * d.y + f.n[3] * d.z
+                if gap < 0 then inside = false end
+                if math.abs(v) < 1e-12 then
+                    if gap < 0 then t1 = -1 end
+                elseif v < 0 then
+                    if gap / v > t0 then t0, nrm = gap / v, f.n end
+                else
+                    t1 = math.min(t1, gap / v)
+                end
+            end
+            if inside then
+                res.Hit, res.StartSolid, res.Fraction, res.HitPos = true, true, 0, s
+                return res
+            elseif nrm and t0 <= t1 then
+                res.Hit, res.Fraction, res.HitPos = true, t0, s + d * t0
+                res.HitNormal = Vec(nrm[1], nrm[2], nrm[3])
+            end
+        end
+        return res
+    end
+    util.TraceLine = function(t) return through(t, line(t)) end
+    util.TraceHull = function(t) return through(t, hullTr(t), t.mins, t.maxs) end
+end
+
+T.test("park: a bike grinds every edge of the bench, the picnic table and the jersey barrier, the whole bike clear", function()
+    local heights = { bench = { 18 }, picnictable = { 17, 30 }, jerseybarrier = { 32 } }
+    for _, id in ipairs({ "bench", "picnictable", "jerseybarrier" }) do
+        for _, size in ipairs({ 1, 3 }) do
+            local count = 0
+            local _, _, P0 = server()
+            for i, g0 in ipairs(P0.Build(id, { size }).grind) do
+                local what = name(id, size, 1) .. " edge " .. i
+                T.eq(g0.kind, "ledge", what .. " is a ledge")
+                local tall = false
+                for _, h in ipairs(heights[id]) do tall = tall or math.abs(g0.a.z - h) < 1e-6 end
+                T.ok(tall, what .. " is at the real thing's height: " .. g0.a.z)
+                -- A hop is 42 u of air at full charge (C.Hop.popSpeed): every edge is in reach of one.
+                T.ok(g0.a.z <= 36, what .. " can be hopped onto")
+
+                local sv = F.server()
+                local E = sv.env
+                local bike = F.bike(sv)
+                F.scripted(sv, bike)
+                sv:run(0.3)
+                standIn(sv, E.BMX.Park.Build(id, { size }))
+                local out = g0.a.y > 0 and 1 or -1        -- the side with the drop
+                local crank = E.BMX.GrindCrankPoint(bike:Cfg())
+                F.place(bike, E.Vector(g0.a.x + 26, g0.a.y + out * 3, g0.a.z + 5) - crank, E.Angle(0, 0, 0))
+                bike:GetPhysicsObject():SetVelocity(E.Vector(160, 0, -40))
+                bike.st.grounded, bike.st.groundedFor = false, 0
+                local first, lowest = nil, math.huge
+                sv:run(0.2, function()
+                    local gr = bike.st.grind
+                    if not gr then return end
+                    first = first or gr.kind
+                    -- how high the bottom of each tyre hangs over the ground
+                    local c = bike:Cfg().Wheel
+                    for _, x in ipairs({ -1, 1 }) do
+                        local z = bike:LocalToWorld(E.Vector(x * c.wheelbase * 0.5, 0, 0)).z - c.radius
+                        lowest = math.min(lowest, z - sv.world.groundZ)
+                    end
+                end)
+                T.eq(first, "peg", what .. ": a peg grind")
+                if first then
+                    count = count + 1
+                    T.ok(bike.st.grind, what .. ": and still on it")
+                    T.ok(lowest > 1, what .. string.format(": the tyres hang %.1f u clear of the ground", lowest))
+                end
+                T.eq(#sv.errors, 0, what .. ": " .. table.concat(sv.errors, " | "))
+            end
+            T.eq(count, id == "picnictable" and 4 or 2, name(id, size, 1) .. " edges ground")
+        end
+    end
+end)
+
+T.test("park: the jersey barrier's steep face is one plane into its flare, nothing for a wheel to catch", function()
+    local _, _, P = server()
+    local b = P.Build("jerseybarrier", { 2 })
+    -- up the side in small steps: the solid only ever leans in, and no hull ends at the surface
+    -- of the crease (the steep face's hull runs on to the floor inside the flare)
+    local last = math.huge
+    for y = 0.25, b.maxs.y - 0.05, 0.25 do
+        local z = topAt(b, 0, y)
+        T.ok(z <= last + 1e-6, "the side only falls away, at y " .. y)
+        last = z
+    end
+    for i, h in ipairs(b.hulls) do
+        local lo = math.huge
+        for _, p in ipairs(h) do lo = math.min(lo, p.z) end
+        T.near(lo, 0, 1e-6, "hull " .. i .. " stands on the floor")
+    end
+    T.near(topAt(b, 0, 7), 13, 0.05, "the crease is where the drawing has it")
+end)
+
 T.test("park: a spine's ridge falls away on both sides", function()
     local sv, _, P = server()
     local G = sv.env.BMX.Config.Grind
@@ -430,7 +547,7 @@ T.test("park: the spawn menu has a class for every piece, in the BMX Park catego
         names[t.PrintName] = true
         T.eq(t.ParkShape, c.shape, class .. " shape")
     end
-    T.eq(n, 78, "classes")
+    T.eq(n, 87, "classes")
     T.eq(sv.stored.bmx_park_piece.Spawnable, false, "the base is not itself listed")
 end)
 
@@ -589,11 +706,11 @@ end)
 --------------------------------------------------------------------------
 -- The presets
 --------------------------------------------------------------------------
-T.test("park: three presets, built from real pieces, none overlapping and none past the default cap", function()
+T.test("park: four presets, built from real pieces, none overlapping and none past the default cap", function()
     local sv, _, P = server()
     local cap = sv.env.BMX.Settings.Get("bmx_park_max").default
-    T.eq(#P.PresetOrder, 3, "three")
-    for _, id in ipairs({ "street_plaza", "vert_ramp", "dirt_line" }) do
+    T.eq(#P.PresetOrder, 4, "four")
+    for _, id in ipairs({ "street_plaza", "vert_ramp", "dirt_line", "city_spot" }) do
         T.ok(P.Presets[id] and P.Presets[id].label and P.Presets[id].help, id .. " is described")
         local layout = P.Layout(id)
         T.ok(#layout >= 6, id .. " is a park: " .. #layout .. " pieces")
@@ -630,6 +747,8 @@ T.test("park: a preset is one command, builds where asked, replaces the park, an
     T.eq(P.Count(), #P.Layout("vert_ramp"), "another preset replaces the first")
     sv:command("bmx_park_preset", nil, "dirt_line")
     T.eq(P.Count(), #P.Layout("dirt_line"), "and the third")
+    sv:command("bmx_park_preset", nil, "city_spot")
+    T.eq(P.Count(), #P.Layout("city_spot"), "and the fourth")
     -- the cap
     E.GetConVar("bmx_park_max"):SetInt(5)
     local placed, skipped = P.LoadPreset(nil, "street_plaza", E.Vector(0, 0, 0), 0)
@@ -738,10 +857,11 @@ T.test("park: the tool places a piece at the aim, snaps to the one it is aimed a
     end
 end)
 
-T.test("park: the headless suite has a case on a park quarter pipe and one on a park rail", function()
+T.test("park: the headless suite has a case on a park quarter pipe, a park rail and each piece of street furniture", function()
     local sv = F.server()
     local S = sv.env.BMX.Test
-    for _, name in ipairs({ "park_quarterpipe_ride_up", "park_flat_rail_grind" }) do
+    for _, name in ipairs({ "park_quarterpipe_ride_up", "park_flat_rail_grind", "park_bench_grind",
+        "park_picnictable_grind", "park_jerseybarrier_grind" }) do
         T.ok(S.cases[name], name .. " is registered")
         T.eq(S.cases[name].bike, "stock", name .. " rides the stock bike")
     end
@@ -762,4 +882,278 @@ T.test("park: the client draws every piece from the same build: triangles, finit
         T.finite(v[1], "vertex")
         T.ok(v[2] >= 0 and v[2] <= 255 and v[3] >= 0 and v[3] <= 255 and v[4] >= 0 and v[4] <= 255, "colour in range")
     end
+end)
+
+--------------------------------------------------------------------------
+-- The tool's panel (L5): words where the toolgun looks for them, and a picture
+-- of every piece, size and kind that can be picked.
+--------------------------------------------------------------------------
+-- Panels that answer to anything, and remember their pictures, places and labels.
+local function fakePanels(cl)
+    local made = {}
+    local mt = {}
+    mt.__index = function(self, k)
+        if k:match("^[A-Z]") and not rawget(self, k) and (k:match("^Set") or k:match("^Invalidate") or k == "Layout" or k:match("^Is")) then
+            return function() end
+        end
+    end
+    local function new(class, parent)
+        local p = setmetatable({ class = class, parent = parent, visible = true }, mt)
+        function p:SetVisible(on) self.visible = on end
+        function p:SetImage(path) self.image = path end
+        function p:SetTooltip(t) self.tip = t end
+        function p:GetParent() return self.parent end
+        function p:IsValid() return true end
+        made[#made + 1] = p
+        return p
+    end
+    cl.env.vgui = { Create = new }
+    local form = { combos = 0, items = {}, sliders = {} }
+    -- (the real form puts each item in a padded box of its own)
+    local function boxed(p) p.parent = new("DSizeToContents", form) return p end
+    function form:Help(t) local p = boxed(new("DLabel")) p.text = t return p end
+    function form:AddItem(p) self.items[#self.items + 1] = boxed(p) end
+    function form:ComboBox() self.combos = self.combos + 1 return { AddChoice = function() end } end
+    function form:NumSlider(label, cv) self.sliders[#self.sliders + 1] = cv end
+    function form:CheckBox() end
+    function form:InvalidateLayout() end
+    return form, made
+end
+
+T.test("park tool: every line the toolgun shows has words, not its key", function()
+    local _, world = F.server()
+    local cl = F.client(world)
+    local TOOL = cl.tools.bmx_park
+    local keys = { "name", "desc" }
+    for _, row in ipairs(TOOL.Information) do keys[#keys + 1] = row.name end
+    T.ok(#keys >= 5, "name, desc and the three buttons")
+    for _, k in ipairs(keys) do
+        local text = cl.phrases["tool.bmx_park." .. k]
+        T.ok(type(text) == "string" and #text > 3, "tool.bmx_park." .. k .. " has words: " .. tostring(text))
+    end
+end)
+
+T.test("park tool: the panel is pictures: every piece, size and kind, as picked, and a click picks", function()
+    local gmod = require("lib.gmod")
+    local _, world = F.server()
+    local cl = F.client(world)
+    local E, P = cl.env, cl.env.BMX.Park
+    for k, v in pairs(cl.tools.bmx_park.ClientConVar) do E.CreateClientConVar("bmx_park_" .. k, v, true, true) end
+    local form, made = fakePanels(cl)
+    cl.tools.bmx_park.BuildCPanel(form)
+    T.eq(form.combos, 0, "no list of bare names")
+    for _, cv in ipairs(form.sliders) do
+        T.ok(cv ~= "bmx_park_size" and cv ~= "bmx_park_variant", cv .. " is not picked by number")
+    end
+    local function exists(path)
+        local fh = path and io.open(gmod.ROOT .. "/materials/" .. path, "rb")
+        if fh then fh:close() end
+        return fh ~= nil
+    end
+    -- the tiles of a row, in order: { button, image }
+    local function tiles(row)
+        local out = {}
+        for _, p in ipairs(made) do
+            if p.class == "DButton" and p.parent == row then
+                for _, q in ipairs(made) do if q.class == "DImage" and q.parent == p then out[#out + 1] = { p, q } end end
+            end
+        end
+        return out
+    end
+    local pieces, sizes, kinds = tiles(form.items[1]), tiles(form.items[2]), tiles(form.items[3])
+    T.eq(#pieces, #P.Order, "a picture a piece")
+    T.eq(#sizes, 3, "three sizes") T.eq(#kinds, 3, "and up to three kinds")
+    local function think() for _, p in ipairs(made) do if rawget(p, "Think") then p:Think() end end end
+
+    for i, id in ipairs(P.Order) do
+        pieces[i][1].DoClick()
+        think()
+        T.eq(E.GetConVar("bmx_park_shape"):GetString(), id, "a click picks " .. id)
+        T.ok(pieces[i][1].Picked, id .. " is marked")
+        local names = P.Shapes[id].variants
+        T.eq(form.items[3].visible, names ~= nil, id .. ": a row of kinds only if it has kinds")
+        T.eq(form.items[3].parent.visible, names ~= nil, id .. ": and no empty box where the row was")
+        for _, p in ipairs(made) do
+            if p.text == "Kind" then T.eq(p.parent.visible, names ~= nil, id .. ": nor one for its heading") end
+        end
+        for v = 1, names and #names or 1 do
+            if names then
+                T.eq(kinds[v][1].Label, names[v], id .. ": the kind is a word")
+                T.ok(kinds[v][1].visible, id .. " kind " .. v .. " shows")
+                kinds[v][1].DoClick()
+                think()
+                T.eq(E.GetConVar("bmx_park_variant"):GetString(), tostring(v), "a click picks kind " .. v)
+            end
+            for s = 1, 3 do
+                T.eq(sizes[s][1].Label, P.SIZES[s].name, "the size is a word")
+                sizes[s][1].DoClick()
+                think()
+                T.eq(E.GetConVar("bmx_park_size"):GetString(), tostring(s), "a click picks size " .. s)
+                local want = "entities/" .. P.ClassName(id, { s, v }) .. ".png"
+                T.eq(pieces[i][2].image, want, "the piece's picture is that size and kind")
+                T.eq(sizes[s][2].image, want, "and so is the size's")
+                if names then T.eq(kinds[v][2].image, want, "and the kind's") end
+            end
+        end
+        for k = (names and #names or 0) + 1, 3 do
+            if names then T.eq(kinds[k][1].visible, false, id .. " has no kind " .. k) end
+        end
+        for _, row in ipairs({ pieces, sizes }) do
+            for _, t in ipairs(row) do T.ok(exists(t[2].image), "a real picture: " .. tostring(t[2].image)) end
+        end
+    end
+end)
+
+--------------------------------------------------------------------------
+-- What the pieces are built of (A5, cl_park_detail.lua): paint, not shape.
+--------------------------------------------------------------------------
+T.test("park detail: marks on every piece, within 0.3 u of what is hit, facing out, under the cap, only on clients", function()
+    local sv, world, SP = server()
+    T.eq(SP.Detail, nil, "the server has none of it")
+    local P = F.client(world).env.BMX.Park
+    local P2 = F.client(select(2, F.server())).env.BMX.Park
+    eachSpec(P, function(id, s, v, b)
+        local before = #b.faces
+        local d = P.Detail.Build(b)
+        local what = name(id, s, v)
+        T.eq(#b.faces, before, what .. ": the piece's own faces are left alone")
+        T.ok(d.tris >= 60, what .. " has detail: " .. d.tris .. " triangles")
+        T.ok(d.tris <= 3000, what .. ": " .. d.tris .. " triangles")
+        T.eq(#P.Triangles(d), d.tris * 3, what .. ": the count is the triangles drawn")
+        local outside = 0
+        for _, f in ipairs(d.faces) do
+            T.ok(P.Colors[f.key], what .. ": colour " .. tostring(f.key))
+            local cx, cy, cz = 0, 0, 0
+            for _, p in ipairs(f.pts) do
+                T.finite(p, what .. " mark")
+                local on = false
+                for _, hf in ipairs(facesOf(b)) do if H.contains(hf, p, 0.3) then on = true break end end
+                if not on then
+                    T.ok(false, string.format("%s: a %s mark at (%.2f %.2f %.2f) is off the piece", what, f.key, p.x, p.y, p.z))
+                end
+                cx, cy, cz = cx + p.x / #f.pts, cy + p.y / #f.pts, cz + p.z / #f.pts
+            end
+            local inside = false
+            for _, hf in ipairs(facesOf(b)) do if H.contains(hf, Vector(cx, cy, cz), -0.03) then inside = true break end end
+            if not inside then outside = outside + 1 end
+        end
+        -- (a stair's riser goes on down behind the next step, so not every one can be seen)
+        T.ok(outside >= #d.faces * 0.7, string.format("%s: %d of %d marks are on the outside", what, outside, #d.faces))
+        if s == 2 then
+            local again = P2.Detail.Build(P2.Build(id, { s, v }))
+            T.eq(#again.faces, #d.faces, what .. ": the same on every client")
+            local a, c = d.faces[#d.faces].pts[1], again.faces[#again.faces].pts[1]
+            T.near(a.x, c.x, 1e-9, what .. ": to the last mark") T.near(a.z, c.z, 1e-9, what .. ": to the last mark")
+        end
+    end)
+end)
+
+T.test("park detail: never made in a draw, shown near, not far, and off with bmx_park_detail 0", function()
+    local _, world = F.server()
+    local cl = F.client(world)
+    local E, P = cl.env, cl.env.BMX.Park
+    require("lib.meshfake").enable(cl)
+    local building, made, drawn = false, 0, {}
+    E.mesh.Color = function() end
+    E.Mesh = function()
+        local m = {}
+        function m:Draw() drawn[#drawn + 1] = self end
+        function m:Destroy() self.gone = true end
+        if building then made = made + 1 else m.inDraw = true end
+        return m
+    end
+    E.mesh.Begin = function(m, _, tris) m.tris = tris end
+    local M = {}
+    function M:SetTranslation() end
+    function M:SetAngles() end
+    E.Matrix = function() return M end
+    local eye = E.Vector(0, 0, 0)
+    E.EyePos = function() return eye end
+    local ent = { at = E.Vector(500, 0, 0) }
+    function ent:GetShape() return "quarterpipe" end
+    function ent:GetParams() return self.params or "2,2" end
+    function ent:GetPos() return self.at end
+    function ent:GetAngles() return E.Angle(0, 0, 0) end
+    local function draw() drawn = {} P.Draw(ent) return #drawn end
+    local function think(n)
+        building = true
+        for _ = 1, n do E.hook.Run("Think") end
+        building = false
+    end
+
+    T.eq(draw(), 1, "the first draw is the piece alone")
+    T.eq(draw(), 1, "and so is the next: nothing is made in a draw")
+    think(4)
+    T.eq(made, 1, "made between frames, once")
+    T.eq(draw(), 2, "then the piece and its detail")
+    T.ok(drawn[2].tris > 100 and drawn[2].tris <= 3000, "a real mesh: " .. tostring(drawn[2].tris))
+    T.ok(not drawn[2].inDraw, "not made while drawing")
+    T.eq((E.hook.GetTable().Think or {}).BMXParkDetail, nil, "and the work takes itself off")
+
+    ent.at = E.Vector(3000, 0, 0)
+    T.eq(draw(), 1, "far off, the piece alone")
+    E.GetConVar("bmx_lod_scale"):SetString("2")
+    T.eq(draw(), 2, "twice as far with bmx_lod_scale 2")
+    E.GetConVar("bmx_lod_scale"):SetString("0")
+    ent.at = E.Vector(30000, 0, 0)
+    T.eq(draw(), 2, "always with 0")
+    E.GetConVar("bmx_lod_scale"):SetString("1")
+    ent.at = E.Vector(500, 0, 0)
+    E.GetConVar("bmx_park_detail"):SetString("0")
+    T.eq(draw(), 1, "off with bmx_park_detail 0")
+    ent.params = "3,3"
+    draw() think(4)
+    T.eq(made, 1, "and nothing made for it")
+    E.GetConVar("bmx_park_detail"):SetString("1")
+    draw() think(4)
+    T.eq(draw(), 2, "a changed piece draws as what it is now")
+    T.eq(made, 2, "with its own detail")
+
+    -- and the piece's own mesh is made when its entity arrives, not by its first draw
+    local real = cl:clientEntity("bmx_park_piece")
+    T.ok(real and real.Initialize, "the client has the entity")
+    real.GetShape, real.GetParams = function() return "bank" end, function() return "2,1" end
+    building = true
+    local n0 = made
+    real._built = nil
+    real:Initialize() real:Think()
+    building = false
+    T.eq(made, n0 + 1, "made as it arrives, once")
+
+    -- a map clean-up drops them all; asked for, they are made again
+    local old = drawn[2]
+    E.hook.Run("PreCleanupMap")
+    T.ok(old.gone, "freed")
+    T.eq(draw(), 1, "the piece alone again")
+    think(4)
+    T.eq(draw(), 2, "and back")
+end)
+
+T.test("park detail: a shape whose detail fails, or that has none, is a plain piece and holds nothing up", function()
+    local _, world = F.server()
+    local cl = F.client(world)
+    local P = cl.env.BMX.Park
+    local D = P.Detail
+    local built, tries, real = {}, 0, D.Build
+    P.MakeMesh = function(tris)
+        T.ok(#tris > 0, "never a mesh of nothing")
+        built[#built + 1] = tris
+        return {}
+    end
+    D.Build = function(b)
+        if b.shape == "bank" then tries = tries + 1 error("an addon's shape") end
+        if b.shape == "kicker" then return { faces = {}, tris = 0 } end
+        return real(b)
+    end
+    for _, id in ipairs({ "bank", "kicker", "ledge" }) do D.For(id .. "|2,1", id, "2,1") end
+    local work = cl.env.hook.GetTable().Think.BMXParkDetail
+    for _ = 1, 10 do pcall(work) end
+    T.eq(tries, 1, "tried once, not every frame")
+    T.eq(#built, 1, "the one after it is made")
+    T.ok(D.For("ledge|2,1", "ledge", "2,1"), "and shown")
+    T.ok(not D.For("bank|2,1", "bank", "2,1"), "the failed one stays plain")
+    T.ok(not D.For("kicker|2,1", "kicker", "2,1"), "and so does the one with no marks")
+    T.eq(cl.env.hook.GetTable().Think.BMXParkDetail, nil, "the work took itself off")
+    D.For("bank|2,1", "bank", "2,1")
+    T.eq(cl.env.hook.GetTable().Think.BMXParkDetail, nil, "and is not asked again by a draw")
 end)

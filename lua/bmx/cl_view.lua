@@ -255,6 +255,13 @@ end
 local cv_own = CreateClientConVar("bmx_cam_own", "1", true, false,
     "1: while you ride, BMX's camera is used even if another addon's camera would take the frame. 0: leave other camera addons alone.")
 local camRanAt, stolenFrames = nil, 0
+
+-- One of BMX's own cameras was asked for this frame. The chase camera, a replay and a filmer
+-- camera all say so: the replay and the filmer answer before the chase camera is asked on
+-- about half of all clients (a hash walk), and their frames were counted as stolen, so a
+-- replay watched from the saddle blamed whatever camera addon was installed.
+function BMX.CameraRan() camRanAt = FrameNumber and FrameNumber() or nil end
+
 local stepped = setmetatable({}, { __mode = "k" })
 BMX.CameraSteppedAside = BMX.CameraSteppedAside or {}
 
@@ -275,13 +282,27 @@ function BMX.CameraTakeOver()
     for id, fn in pairs(t) do
         -- BMX's own views (replay, filmer, ...) hand over to the chase camera themselves.
         local ours = isstring(id) and id:sub(1, 4) == "BMX."
-        if not ours and isfunction(fn) and not stepped[fn] then todo[#todo + 1] = { id, fn } end
+        -- A hook of an entity or panel that is gone: the game drops it at its next call, and
+        -- hook.Add refuses the id.
+        local gone = not isstring(id) and not IsValid(id)
+        if not ours and not gone and isfunction(fn) and not stepped[fn] then todo[#todo + 1] = { id, fn } end
     end
     for _, e in ipairs(todo) do
         local id, orig = e[1], e[2]
-        local w = function(ply, ...)
-            if cv_own:GetBool() and IsValid(ply) and BMX.CameraOwnsRide(ply) then return nil end
-            return orig(ply, ...)
+        local w
+        if isstring(id) then
+            w = function(ply, ...)
+                if cv_own:GetBool() and IsValid(ply) and BMX.CameraOwnsRide(ply) then return nil end
+                return orig(ply, ...)
+            end
+        else
+            -- Added with an entity or panel as its id: the game calls it as that object's
+            -- method, the object first and the player second. And no hook outlives its object.
+            w = function(obj, ply, ...)
+                if not IsValid(obj) then hook.Remove("CalcView", id) return nil end
+                if cv_own:GetBool() and IsValid(ply) and BMX.CameraOwnsRide(ply) then return nil end
+                return orig(obj, ply, ...)
+            end
         end
         stepped[w] = true
         hook.Add("CalcView", id, w)
@@ -293,7 +314,7 @@ function BMX.CameraTakeOver()
     return names
 end
 
--- After each frame is drawn: did this camera answer it? Three ridden frames in a row
+-- After each frame is drawn: did a BMX camera answer it? Three ridden frames in a row
 -- that it did not are another addon's.
 hook.Add("PostRender", "BMX.CameraOwn", function()
     local ply = LocalPlayer()
@@ -306,9 +327,9 @@ hook.Add("PostRender", "BMX.CameraOwn", function()
     local names = BMX.CameraTakeOver()
     if #names > 0 and chat and chat.AddText then
         chat.AddText(Color(255, 170, 60), "[BMX] ", color_white,
-            "Another addon's camera (" .. table.concat(names, ", ") .. ") was taking over while you ride, " ..
+            BMX.L("Another addon's camera (%s) was taking over while you ride, " ..
             "and a camera that follows your eye shakes on a leaning bike. BMX's camera is used while riding now; " ..
-            "bmx_cam_own 0 gives it back.")
+            "bmx_cam_own 0 gives it back.", table.concat(names, ", ")))
     end
 end)
 
@@ -497,7 +518,7 @@ end
 
 local chaseView
 hook.Add("CalcView", "BMX.ChaseCam", function(ply, origin, angles, fov)
-    camRanAt = FrameNumber and FrameNumber() or nil
+    BMX.CameraRan()
     viewMode = nil
     local view = chaseView(ply, origin, angles, fov)
     viewFrame = frameNow()

@@ -608,7 +608,9 @@ end
 -- list names.
 for _, id in ipairs(B.FlipOrder) do
     local f = B.Flips[id]
-    BMX.RegisterTrick{ id = id, name = f.name, kind = "custom", points = f.points, input = f.input }
+    -- A flick that turns the deck over is a flip; a shove-it only turns it flat.
+    BMX.RegisterTrick{ id = id, name = f.name, kind = "custom", points = f.points, input = f.input,
+        families = { "board" }, look = (f.roll ~= 0 or f.pitch ~= 0) and "flip" or "spin" }
 end
 --------------------------------------------------------------------------
 -- MORE IN THE AIR (1.4.9, a Workshop player's ideas taken further). A flip under way
@@ -736,26 +738,37 @@ function B.StateTrick(f, upto)
 end
 
 -- Every named trick these make, registered like the flips (the trick list shows them).
-for kind, t in pairs(B.Upgrades) do
-    for base, u in pairs(t) do
-        BMX.RegisterTrick{ id = base .. "_" .. kind, name = u.name, kind = "custom", points = u.points,
-            input = kind == "double" and ("the flip key again during a " .. B.Flips[base].name)
-                or ("the shove key again during a " .. B.Flips[base].name) }
+-- In the flips' own order: pairs gave the guide another order every time the game started.
+for _, kind in ipairs({ "double", "more" }) do
+    for _, base in ipairs(B.FlipOrder) do
+        local u = B.Upgrades[kind][base]
+        local of = B.Flips[base].name
+        of = (of:find("^[AEIOU]") and "an " or "a ") .. of
+        if u then BMX.RegisterTrick{ id = base .. "_" .. kind, name = u.name, kind = "custom", points = u.points,
+            families = { "board" }, look = BMX.Tricks[base].look,
+            input = kind == "double" and ("the flip key again during " .. of)
+                or ("the shove key again during " .. of) } end
     end
 end
 BMX.RegisterTrick{ id = "lateshove", name = "Late Shove-it", kind = "custom", points = B.LatePoints.back,
+    families = { "board" }, look = "spin",
     input = "S (W: frontside) after a flip is caught, still in the air" }
-for id, name in pairs(B.SpinCombos) do
-    BMX.RegisterTrick{ id = "bigspin_" .. id, name = name, kind = "custom",
+for _, id in ipairs(B.FlipOrder) do
+    local name = B.SpinCombos[id]
+    if name then BMX.RegisterTrick{ id = "bigspin_" .. id, name = name, kind = "custom",
+        families = { "board" }, look = BMX.Tricks[id].look,
         points = floor((B.Flips[id].points + 120) * T.comboMult + 0.5),
-        input = B.Flips[id].input .. ", then CTRL + A / D for a 180 of the body" }
+        input = B.Flips[id].input .. ", then CTRL + A / D for a 180 of the body" } end
 end
 BMX.RegisterTrick{ id = "ghettobird", name = "Ghetto Bird", kind = "custom",
+    families = { "board" }, look = "flip",
     points = floor((B.Flips.hardflip.points + 120) * T.comboMult + 0.5),
     input = "a nollie hardflip (ALT, W + A), then CTRL + A / D for a 180 of the body" }
 
 BMX.RegisterTrick{ id = "board180", name = "180", kind = "custom", points = 120,
-    input = "CTRL + A / D in the air (a half turn)" }
+    families = { "board", "skates" }, look = "spin",
+    input = "CTRL + A / D in the air (a half turn)",
+    inputs = { skates = "turn the mouse (or hold A / D) in the air, half way round" } }
 
 --------------------------------------------------------------------------
 -- THE GRINDS AND SLIDES. Hold SPACE in the air near a rail or a ledge (or turn
@@ -890,15 +903,15 @@ end
 
 for _, id in ipairs(B.GrindOrder) do
     local g = B.Grinds[id]
-    BMX.RegisterTrick{ id = id, name = g.name, kind = "grind",
+    BMX.RegisterTrick{ id = id, name = g.name, kind = "grind", families = { "board" },
         points = BMX.Config.Grind.pointsPerSec * g.mult, input = g.input }
 end
 
 -- THE MANUALS, held on the ground (RMB; with ALT the nose manual) and balanced
 -- with W and S against a meter (the HUD's), scored per second held.
-BMX.RegisterTrick{ id = "board_manual", name = "Manual", kind = "ground",
+BMX.RegisterTrick{ id = "board_manual", name = "Manual", kind = "ground", families = { "board" },
     points = T.manualRate.manual, input = "RMB on the ground (W / S balance it)" }
-BMX.RegisterTrick{ id = "board_nosemanual", name = "Nose Manual", kind = "ground",
+BMX.RegisterTrick{ id = "board_nosemanual", name = "Nose Manual", kind = "ground", families = { "board" },
     points = T.manualRate.nose, input = "ALT + RMB on the ground (W / S balance it)" }
 
 -- THE BALANCE METER. A value in -1..1 that drifts away from zero faster the further
@@ -975,6 +988,7 @@ end
 for _, id in ipairs(B.GrabOrder) do
     local g = GRAB_DEF[id]
     BMX.RegisterTrick{ id = id, name = g.name, kind = "pose", pose = id, points = g.per, input = g.input,
+        families = { "board" },
         canStart = function(st) return st.airMode and true or false end }
 end
 
@@ -997,8 +1011,10 @@ T.slideRatePay = 80
 T.swapMaxSpeed = 220
 
 BMX.RegisterTrick{ id = "board_revert", name = "Revert", kind = "custom", points = T.revertPoints,
+    families = { "board" }, look = "spin",
     input = "A / D on touching down on a transition" }
 BMX.RegisterTrick{ id = "board_powerslide", name = "Powerslide", kind = "ground", points = T.slideRatePay,
+    families = { "board" },
     input = "CTRL + A / D at speed" }
 
 -- Does a landing on a surface with this normal qualify for a revert?

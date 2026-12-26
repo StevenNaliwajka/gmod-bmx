@@ -2,7 +2,8 @@
     bmx/sh_menu.lua
 
     THE SPAWN MENU A RIDER CAN REACH WITHOUT SANDBOX'S Q MENU: type /bike (or
-    !bike, /bikes, /bmx) in chat, or bmx_menu in the console. A window lists
+    !bike, /bikes, /bmx) in chat, or bmx_menu in the console. (/guide opens the
+    controls and tricks of what you ride: sh_guide.lua.) A window lists
     every vehicle and every park piece; a click spawns it where you look.
 
     It matters on servers whose gamemode has no Q menu (Petopia's BMX mode),
@@ -23,14 +24,25 @@ local M = BMX.Menu
 
 M.NET_OPEN  = "bmx_menu_open"
 M.NET_SPAWN = "bmx_menu_spawn"
+M.NET_GUIDE = "bmx_menu_guide"      -- /guide: the controls and tricks (sh_guide.lua)
 M.REACH     = 600       -- units: how far away a click may place a park piece
 
 -- "/bike", "!bike", "/bikes", "/bmx", any case, surrounding spaces ignored.
 local WORDS = { bike = true, bikes = true, bmx = true }
+-- "/guide" and "/controls", the same way.
+local GUIDE_WORDS = { guide = true, controls = true }
+
+local function command(text)
+    if type(text) ~= "string" then return nil end
+    return text:lower():match("^%s*[/!](%a+)%s*$")
+end
 function M.IsChatCommand(text)
-    if type(text) ~= "string" then return false end
-    local word = text:lower():match("^%s*[/!](%a+)%s*$")
+    local word = command(text)
     return word ~= nil and WORDS[word] == true
+end
+function M.IsGuideCommand(text)
+    local word = command(text)
+    return word ~= nil and GUIDE_WORDS[word] == true
 end
 
 -- EVERY ENTRY HAS A PICTURE (the spawn-menu icons, materials/entities/<class>.png,

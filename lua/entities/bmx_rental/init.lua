@@ -5,7 +5,7 @@ include("shared.lua")
 --[[--------------------------------------------------------------------------
     entities/bmx_rental/init.lua  (server)
 
-    The machine: a frozen vending machine. Renting is BMX.Rental (sv_rental.lua).
+    The machine: a frozen vending machine, seen as a kiosk (cl_init.lua). Renting is BMX.Rental (sv_rental.lua).
 ----------------------------------------------------------------------------]]
 
 function ENT:Initialize()

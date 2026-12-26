@@ -158,8 +158,11 @@ Every model built stayed for the session (up to ~200 MB). A model nothing has as
 nothing uses is freed after a while".
 
 ### 10. Materials and the seat model loaded while joining
-The vehicle materials (and the decal and tyre-lettering textures) are made one a tick after
-joining, and the seat model is precached at load, instead of in the first spawn's frame.
+The vehicle materials (and the stock BMX's frame graphic and tyre lettering) are made one a
+tick after joining, and the seat model is precached at load, instead of in the first spawn's
+frame. Every other vehicle's lettering (two textures, half a megabyte each) is made while its
+model is built, a slice each, so a client holds only what it has met. Tests: "every vehicle
+material is made one a tick" and "a vehicle's lettering is made during its build".
 
 ### 11. The trick-spot search ran for everyone
 The navigation search for the trick bot's ramps and rails ran on every server as the map

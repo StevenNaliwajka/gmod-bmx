@@ -1426,6 +1426,7 @@ BMX.DrawVehicle.board = function(ent, kit)
         lift = lift, liftPitch = liftPitch, ground = -(WC.radius - sag),
     })
     local P = frame.P
+    ent.bmxLockMap = P              -- (a lock is round the deck: cl_lock.lua)
     local bf, bl, bu = frame.f, frame.l, frame.u
     local ang = bf:AngleEx(bu)
     local col = BMX.PaletteColor(ent:GetColorIndex())
@@ -1465,7 +1466,7 @@ BMX.DrawVehicle.board = function(ent, kit)
         local local_ = Vector(wd.pos.x, wd.pos.y, wd.pos.z)
         local grounded = ent:GetGrounded()
         if lod < 2 then
-            local world, hit = kit.axlePos(ent, wd.pos + Vector(0, 0, WC.restLength))
+            local world, hit = kit.axlePos(ent, wd.pos + Vector(0, 0, WC.restLength), nil, i)
             local_ = ent:WorldToLocal(world)
             grounded = hit
         else
@@ -1735,15 +1736,15 @@ hook.Add("HUDPaint", "BMX.Board.HUD", function()
         draw.RoundedBox(4, x + w * 0.17, y, w * 0.66, h, Color(60, 120, 60, 120))
         local px, col = B.MeterLayout(bike:GetMeter(), w)
         draw.RoundedBox(3, x + px - 3, y - 3, 6, h + 6, col)
-        local what = B.HasFlag(flags, "grind") and "BALANCE  A / D"
-            or (B.HasFlag(flags, "nose") and "NOSE MANUAL  W / S" or "MANUAL  W / S")
+        local what = B.HasFlag(flags, "grind") and BMX.L("BALANCE  A / D")
+            or (B.HasFlag(flags, "nose") and BMX.L("NOSE MANUAL  W / S") or BMX.L("MANUAL  W / S"))
         draw.SimpleText(what, "BMX.Small", sw * 0.5, y + h + 6, Color(255, 255, 255, 220),
             TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
     end
     local words = {}
-    if B.HasFlag(flags, "switch") then words[#words + 1] = "SWITCH" end
-    if B.HasFlag(flags, "fakie") then words[#words + 1] = "FAKIE" end
-    if B.HasFlag(flags, "nollie") then words[#words + 1] = "NOLLIE" end
+    if B.HasFlag(flags, "switch") then words[#words + 1] = BMX.L("SWITCH") end
+    if B.HasFlag(flags, "fakie") then words[#words + 1] = BMX.L("FAKIE") end
+    if B.HasFlag(flags, "nollie") then words[#words + 1] = BMX.L("NOLLIE") end
     if #words > 0 then
         draw.SimpleText(table.concat(words, "  "), "BMX.Small", sw - 28 - 125, sh - 34 - 96 - 22,
             Color(255, 255, 255, 230), TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)

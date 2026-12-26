@@ -146,5 +146,5 @@ end
 function G.Label(ent)
     local n = G.Count(ent)
     if n == 0 then return nil end
-    return string.format("gear %d/%d", G.Index(ent), n)
+    return BMX.L("gear %d/%d", G.Index(ent), n)
 end

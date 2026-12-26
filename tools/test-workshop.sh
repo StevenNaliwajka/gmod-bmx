@@ -149,6 +149,17 @@ for cv in bmx_max_per_player bmx_scoring bmx_combos bmx_stick_deadzone; do
   ok 'grep -q "$cv" "$ROOT/README.md"' "README documents $cv"
 done
 
+# A picture that was not shot in game stops the kit (tools/icons/pending.txt), before anything is built.
+printf '# note\nbmx_not_shot\n' > "$TMP/pending.txt"
+BMX_ICONS_PENDING="$TMP/pending.txt" "$ROOT/tools/package-workshop.sh" > "$TMP/out" 2>&1; echo $? > "$TMP/rc"
+ok '[ "$(cat $TMP/rc)" = 1 ] && grep -q "^bmx_not_shot$" "$TMP/out"' "package-workshop.sh refuses while a spawn picture is pending"
+ok 'grep -q "tools/icons/pending.txt" "$ROOT/tools/workshop_sync.py"' "workshop_sync.py checks the same list"
+
+# What a player downloads. The sounds are 44.1 kHz WAVs, so a few loops add up: raise a limit on purpose, not by accident.
+size() { ( cd "$ROOT" && git ls-files -z "$1" | xargs -0 cat | wc -c ); }
+ok '[ "$(size sound)" -lt 4500000 ]' "sound/ is under 4.5 MB ($(size sound) bytes)"
+ok '[ "$(size materials)" -lt 2500000 ]' "materials/ is under 2.5 MB ($(size materials) bytes)"
+
 python3 "$ROOT/tools/gmad.py" --root "$ROOT" -o "$TMP/bmx.gma" > /dev/null
 ok '[ -s "$TMP/bmx.gma" ]' "the .gma packs"
 python3 - "$TMP/bmx.gma" > "$TMP/gma.txt" <<'PY'

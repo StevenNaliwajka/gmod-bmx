@@ -18,15 +18,15 @@ mkdir -p "$OUT/models" "$OUT/shots"
 
 echo "exporting models into $OUT/models"
 "$LUA" tools/bike/export.lua > "$OUT/models/bmx.txt" 2>/dev/null
-"$LUA" tools/bike/export.lua 1.1025641 12 > "$OUT/models/cruiser.txt" 2>/dev/null   # 43/39 wheelbase, 24-inch
-"$LUA" tools/bike/export.lua 0.8717949 8 > "$OUT/models/mini.txt" 2>/dev/null      # 34/39 wheelbase, 16-inch
-for k in road fixie city dh twinlink fourbar highpivot tandem unicycle penny ebike emoto dirtbike moped skateboard scooter skates; do
+"$LUA" tools/bike/export.lua 1.1025641 12 livery=cruiser > "$OUT/models/cruiser.txt" 2>/dev/null   # 43/39 wheelbase, 24-inch
+"$LUA" tools/bike/export.lua 0.8717949 8 livery=mini > "$OUT/models/mini.txt" 2>/dev/null      # 34/39 wheelbase, 16-inch
+for k in road fixie city dh twinlink fourbar highpivot trail tandem unicycle penny ebike emoto dirtbike moped skateboard scooter skates; do
     "$LUA" tools/bike/export.lua kind=$k > "$OUT/models/$k.txt" 2>/dev/null
 done
 "$LUA" tools/bike/export_drawn.lua rack > "$OUT/models/rack.txt" 2>/dev/null
 "$LUA" tools/bike/export_drawn.lua lock > "$OUT/models/lock.txt" 2>/dev/null
 cat "$OUT/models/bmx.txt" "$OUT/models/lock.txt" > "$OUT/models/bmx_locked.txt"
-for p in street_plaza vert_ramp dirt_line; do
+for p in street_plaza vert_ramp dirt_line city_spot; do
     "$LUA" tools/bike/export_park.lua preset $p > "$OUT/models/preset_$p.txt" 2>/dev/null
 done
 

@@ -437,7 +437,7 @@ T.test("crash: an inverted drop throws the rider, hurts them, and plays the cras
     sv:run(sv.env.BMX.TumbleTime + 0.2)                 -- hurt when they get up
     T.ok((ply._damage or 0) > 0, "and hurt")
     local heard = false
-    for _, s in ipairs(sv.sounds) do if s.name:find("metal_box_impact_hard") then heard = true end end
+    for _, s in ipairs(sv.sounds) do if s.name:find("^bmx/crash%d%.wav$") then heard = true end end
     T.ok(heard, "crash sound played")
 end)
 

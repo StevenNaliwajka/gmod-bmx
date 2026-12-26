@@ -215,7 +215,7 @@ end
 
 for _, id in ipairs(SC.GrindOrder) do
     local g = SC.Grinds[id]
-    BMX.RegisterTrick{ id = id, name = g.name, kind = "grind",
+    BMX.RegisterTrick{ id = id, name = g.name, kind = "grind", families = { "scooter" },
         points = BMX.Config.Grind.pointsPerSec * g.mult, input = g.input }
 end
 
@@ -227,6 +227,7 @@ end
 -- suite can run it. Returns the list, changed in place.
 --------------------------------------------------------------------------
 BMX.RegisterTrick{ id = "briflip", name = "Bri Flip", kind = "custom", points = 1100,
+    families = { "scooter" }, look = "flip",
     input = "a tailwhip (LMB + A / D) and a front or back flip (W / S) in the same air" }
 
 function SC.MergeBri(out, bonus)

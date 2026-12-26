@@ -695,10 +695,10 @@ T.test("weapon: aimed at nothing, or at a bike too far away, it says so and does
 end)
 
 --------------------------------------------------------------------------
--- The client: the chain and the padlock
+-- The client: the lock on the bike (where, tests/test_lock.lua)
 --------------------------------------------------------------------------
 
-T.test("client: a locked bike is drawn with a chain and a padlock, an unlocked one is not", function()
+T.test("client: a locked bike is drawn with its lock, an unlocked one is not", function()
     local sv, bike, owner, other, admin, world = lockScene()
     local cl = F.client(world)
     local cb = cl:clientEntity("bmx_base")
@@ -712,8 +712,8 @@ T.test("client: a locked bike is drawn with a chain and a padlock, an unlocked o
         return #cl.beams + (cl.drawnModels or 0) + #(cl.drawnCS or {})
     end
     local free = beams(false)
-    local chained = beams(true)
-    T.ok(chained > free, "more is drawn when it is locked: " .. chained .. " against " .. free)
+    local locked = beams(true)
+    T.ok(locked > free, "more is drawn when it is locked: " .. locked .. " against " .. free)
 end)
 
 T.test("client: the rack is drawn: a post and two cradles, darker when loaded", function()

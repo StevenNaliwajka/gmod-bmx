@@ -630,8 +630,7 @@ concommand.Add("bmx_spawn", function(ply, _, args)
     end
     local class = BMX.ClassFor(id)
     if not class then
-        ply:ChatPrint("[BMX] no such bike: " .. id ..
-            " (try: " .. table.concat(BMX.GettableIDs(), ", ") .. ")")
+        BMX.Tell(ply, "no such bike: %s (try: %s)", id, table.concat(BMX.GettableIDs(), ", "))
         return
     end
 
@@ -646,7 +645,7 @@ concommand.Add("bmx_spawn", function(ply, _, args)
 
     local tr = ply:GetEyeTrace()
     if not tr.Hit or tr.HitPos:Distance(ply:GetPos()) > 400 then
-        ply:ChatPrint("[BMX] look at the ground within 400 units.")
+        BMX.Tell(ply, "look at the ground within %d units.", 400)
         return
     end
 

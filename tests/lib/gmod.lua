@@ -51,6 +51,33 @@ M.ROOT = M.ROOT or "."
 -- EXTRA_BOOT runs after the addon has booted and before InitPostEntity, the
 -- same place the engine loads a gamemode and a map's autorun.
 M.EXTRA_ROOTS = M.EXTRA_ROOTS or {}
+
+-- EACH ADDON FILE IS READ AND COMPILED ONCE A PROCESS. Every realm a case makes loads the whole
+-- addon, so test_tricks alone opened files 22,000 times. A disk cache hides that on a PC; in a CI
+-- job's VM each open goes out to the host, and the 5 s file took 714 s there (pipeline 22128,
+-- 2026-12-25: job stopped at 90 min with 74 of 76 files done and nothing failed). A realm still
+-- runs its own fresh copy: what is kept is the text and the bytecode, not the function.
+local texts, codes = {}, {}
+local function fileText(path)
+    local src = texts[path]
+    if src == nil then
+        local fh = io.open(path, "r")
+        src = fh and fh:read("*a") or false
+        if fh then fh:close() end
+        texts[path] = src
+    end
+    return src
+end
+local function compiled(rel, src)
+    local c = codes[rel]
+    if not c or c.src ~= src then
+        local chunk, err = loadstring(src, "@lua/" .. rel)
+        if not chunk then return nil, err end
+        c = { src = src, code = string.dump(chunk) }
+        codes[rel] = c
+    end
+    return loadstring(c.code, "@lua/" .. rel)
+end
 M.EXTRA_BOOT = M.EXTRA_BOOT or {}
 
 --------------------------------------------------------------------------
@@ -146,6 +173,7 @@ function M.World(opts)
         -- them (a grind positions the bike itself, and that is what is tested).
         solids = opts.solids or {},
         convars  = {},
+        globals  = {},          -- SetGlobalBool: the server writes, every client reads
         cvarCallbacks = {},
         wire     = {},
     }
@@ -239,6 +267,7 @@ function M.Realm(world, which)
         loaded  = {},       -- include()d paths, in order
         files   = {},       -- file.Write
         hooks   = {},
+        hookOrder = {},      -- event -> { ids asked first }, for a test of the hash walk
         timers  = {},
         commands = {},
         netHandlers = {},
@@ -264,6 +293,9 @@ function M.Realm(world, which)
     env.FCVAR_ARCHIVE, env.FCVAR_REPLICATED, env.FCVAR_NOTIFY = 128, 8192, 256
     env.FCVAR_PROTECTED = 32
     env.MASK_SOLID, env.MASK_SOLID_BRUSHONLY = 33570827, 16395
+    env.MAT_CONCRETE, env.MAT_DIRT, env.MAT_GRASS, env.MAT_METAL, env.MAT_SAND = 67, 68, 85, 77, 78
+    env.MAT_SNOW, env.MAT_FOLIAGE, env.MAT_SLOSH, env.MAT_VENT, env.MAT_GRATE = 74, 79, 83, 86, 71
+    env.MAT_COMPUTER, env.MAT_WOOD, env.MAT_TILE, env.MAT_DEFAULT = 80, 87, 84, 88
     env.MOVETYPE_VPHYSICS, env.SOLID_VPHYSICS = 6, 6
     env.MOVETYPE_WALK = 2
     env.SIM_NOTHING = 0
@@ -291,6 +323,7 @@ function M.Realm(world, which)
     env.DMG_FALL = 32
     env.TEXT_ALIGN_LEFT, env.TEXT_ALIGN_CENTER = 0, 1
     env.TEXT_ALIGN_RIGHT, env.TEXT_ALIGN_TOP = 2, 3
+    env.TEXT_ALIGN_BOTTOM = 4
 
     function env.isnumber(v) return type(v) == "number" end
     function env.isstring(v) return type(v) == "string" end
@@ -345,6 +378,12 @@ function M.Realm(world, which)
     env.GAMEMODE = R.gm
     env.hook = {
         Add = function(ev, id, fn)
+            -- An id is a string, or an object that is valid now (the game's hook.Add
+            -- complains and adds nothing for anything else).
+            if type(id) ~= "string" and not env.IsValid(id) then
+                env.ErrorNoHalt("bad argument #2 to 'Add' (string expected, got " .. type(id) .. ")")
+                return
+            end
             R.hooks[ev] = R.hooks[ev] or {}
             R.hooks[ev][id] = fn
         end,
@@ -355,14 +394,25 @@ function M.Realm(world, which)
     }
     function env.hook.Call(ev, gm, ...)
         -- Deterministic order: GMod's is a hash walk, and a test must not
-        -- depend on it any more than the addon does.
-        local ids = {}
+        -- depend on it any more than the addon does. A test that wants another order
+        -- names it: R.hookOrder[ev] = { ids asked first, in this order }.
+        local ids, rank = {}, {}
+        for i, id in ipairs(R.hookOrder[ev] or {}) do rank[id] = i end
         for id in pairs(R.hooks[ev] or {}) do ids[#ids + 1] = id end
-        table.sort(ids, function(a, b) return tostring(a) < tostring(b) end)
+        table.sort(ids, function(a, b)
+            local ra, rb = rank[a] or math.huge, rank[b] or math.huge
+            if ra ~= rb then return ra < rb end
+            return tostring(a) < tostring(b)
+        end)
         for _, id in ipairs(ids) do
             local fn = R.hooks[ev][id]
             if fn then
-                local a, b, c, d = fn(...)
+                -- As the game does: an entity or panel id is the first argument, and its
+                -- hook is dropped once it is no longer valid.
+                local a, b, c, d
+                if type(id) == "string" then a, b, c, d = fn(...)
+                elseif env.IsValid(id) then a, b, c, d = fn(id, ...)
+                else R.hooks[ev][id] = nil end
                 if a ~= nil then return a, b, c, d end
             end
         end
@@ -393,6 +443,9 @@ function M.Realm(world, which)
             return false
         end,
     }
+
+    function env.SetGlobalBool(k, v) world.globals[k] = v and true or false end
+    function env.GetGlobalBool(k, d) if world.globals[k] == nil then return d or false end return world.globals[k] end
 
     env.concommand = { Add = function(name, fn) R.commands[name] = fn end }
 
@@ -537,7 +590,10 @@ function M.Realm(world, which)
         local s, e = t.start, t.endpos
         local hmin, hmax = t.mins or Vector(0, 0, 0), t.maxs or Vector(0, 0, 0)
         local res = { Hit = false, Fraction = 1, HitPos = e, HitNormal = Vector(groundNormal(world)),
-                      StartPos = s, HitWorld = false }
+                      StartPos = s, HitWorld = false,
+                      -- What the surface is (MAT_*): concrete, or what the test paved the
+                      -- world with. A solid may carry its own `mat`, and the `ent` it is.
+                      MatType = world.groundMat or 67 }
         local nx, ny, nz = groundNormal(world)
         local deep = math.min(nx * hmin.x, nx * hmax.x) + math.min(ny * hmin.y, ny * hmax.y)
             + math.min(nz * hmin.z, nz * hmax.z)
@@ -587,6 +643,7 @@ function M.Realm(world, which)
                 and s.z >= lo.z and s.z <= hi.z then
                 res.Hit, res.Fraction, res.HitPos, res.StartSolid = true, 0, s, true
                 res.HitWorld = true
+                res.MatType, res.Entity = b.mat or 67, b.ent
                 return res
             end
             local t0, t1, nrm = 0, best, nil
@@ -613,8 +670,10 @@ function M.Realm(world, which)
                 res.Hit, res.Fraction, res.HitPos = true, t0, s + (e - s) * t0
                 res.HitNormal = Vector(nrm.x, nrm.y, nrm.z)
                 res.HitWorld = true
+                res.MatType, res.Entity = b.mat or 67, b.ent
             end
         end
+        if not res.Hit then res.MatType = 0 end
         return res
     end
     R.trace = trace
@@ -1666,15 +1725,79 @@ function M.Realm(world, which)
     -- like.
     ----------------------------------------------------------------------
     if not SERVER then
-        env.surface = { CreateFont = function() end, SetFont = function() end,
+        -- WHAT WAS DRAWN, IN ORDER, when a test asks for it: set R.draws = {} and every 2D
+        -- call lands in it with its place, size, colour and font. tests/lib/hud.lua reads
+        -- it, and tools/hud paints it to a picture. R.textSize = function(font, text)
+        -- returns a text's width and height (10 x 10 without one); R.fonts is what
+        -- surface.CreateFont was given.
+        R.fonts = {}
+        local pen, font = { r = 255, g = 255, b = 255, a = 255 }, nil
+        local function rec(op, t)
+            if not R.draws then return end
+            t.op = op
+            R.draws[#R.draws + 1] = t
+        end
+        local function rgba(c) return { c.r, c.g, c.b, c.a or 255 } end
+        local function textSize(f, s)
+            if R.textSize then return R.textSize(f, s) end
+            return 10, 10
+        end
+        env.surface = { CreateFont = function(name, t) R.fonts[name] = { font = t.font, size = t.size, weight = t.weight, italic = t.italic } end,
+                        SetFont = function(f) font = f end,
                         PlaySound = function(s) R.played = R.played or {}; R.played[#R.played + 1] = s end,
-                        GetTextSize = function() return 10, 10 end,
-                        SetDrawColor = function() end,
+                        GetTextSize = function(s) return textSize(font, tostring(s)) end,
+                        SetDrawColor = function(r, g, b, a)
+                            if type(r) == "table" then r, g, b, a = r.r, r.g, r.b, r.a end
+                            pen.r, pen.g, pen.b, pen.a = r, g, b, a or 255
+                        end,
+                        SetMaterial = function(m) R.surfaceMat = m end,
+                        -- pictures drawn: { mat = its path, x, y, w, h }
+                        DrawTexturedRect = function(x, y, w, h) R.pictures = R.pictures or {}
+                            local m = R.surfaceMat
+                            R.pictures[#R.pictures + 1] = { mat = m and m.path, x = x, y = y, w = w, h = h }
+                            rec("picture", { mat = m and m.path, x = x, y = y, w = w, h = h, col = rgba(pen) }) end,
+                        DrawPoly = function(v)
+                            assert(#v >= 3, "surface.DrawPoly wants three corners or more")
+                            if not R.draws then return end
+                            local p = {}
+                            for i, c in ipairs(v) do
+                                assert(c.x == c.x and c.y == c.y, "surface.DrawPoly got a NaN")
+                                p[i] = { c.x, c.y }
+                            end
+                            rec("poly", { v = p, col = rgba(pen) })
+                        end,
                         DrawRect = function(x, y, w, h) R.rects = R.rects or {}
-                            R.rects[#R.rects + 1] = { x = x, y = y, w = w, h = h } end }
+                            R.rects[#R.rects + 1] = { x = x, y = y, w = w, h = h }
+                            rec("rect", { x = x, y = y, w = w, h = h, col = rgba(pen) }) end }
+        -- A material from a file: there if the file is (a missing one is the engine's error material).
+        env.Material = env.Material or function(path)
+            local m = { path = path, name = path }
+            function m:IsError()
+                local fh = io.open(M.ROOT .. "/materials/" .. path, "rb")
+                if fh then fh:close() end
+                return fh == nil
+            end
+            function m:GetName() return path end
+            return m
+        end
         env.draw = {
-            RoundedBox = function() R.boxes = (R.boxes or 0) + 1 end,
-            SimpleText = function(t) R.texts[#R.texts + 1] = tostring(t) end,
+            NoTexture = function() end,
+            RoundedBox = function(r, x, y, w, h, col)
+                R.boxes = (R.boxes or 0) + 1
+                rec("box", { r = r, x = x, y = y, w = w, h = h, col = col and rgba(col) })
+            end,
+            SimpleText = function(t, f, x, y, col, ax, ay)
+                t = tostring(t)
+                R.texts[#R.texts + 1] = t
+                font = f
+                if not R.draws then return end
+                -- The corner it starts from, whichever way it is aligned (1 centre, 2 far side).
+                local w, h = textSize(f, t)
+                ax, ay = ax or 0, ay or 0
+                if ax == 1 then x = x - w / 2 elseif ax == 2 then x = x - w end
+                if ay == 1 then y = y - h / 2 elseif ay == 4 then y = y - h end
+                rec("text", { text = t, font = f, x = x, y = y, w = w, h = h, col = rgba(col or pen) })
+            end,
         }
         env.render = {
             DrawLine = function(a, b)
@@ -1699,7 +1822,11 @@ function M.Realm(world, which)
             end,
             DrawSphere = function() end,
         }
-        env.cam = { PushModelMatrix = function() end, PopModelMatrix = function() end }
+        env.render.SetMaterial = function(m) R.material = m end
+        env.CreateMaterial = function(name, shader, kv) return { name = name, shader = shader, kv = kv } end
+        env.EyeVector = function() return R.eyeVector or Vector(1, 0, 0) end
+        env.cam = { PushModelMatrix = function() end, PopModelMatrix = function() end,
+            Start3D2D = function() end, End3D2D = function() end }
         env.Matrix = SK.Matrix
         env.ScrW = function() return 1920 end
         env.ScrH = function() return 1080 end
@@ -1753,21 +1880,26 @@ function M.Realm(world, which)
             return m
         end
         R.patches = {}
-        R.particles = {}
+        R.particles, R.emitters = {}, {}
         function env.ParticleEmitter(pos)
             local em = { pos = pos }
             function em:Add(mat, p)
-                local part = { mat = mat, pos = p }
+                -- (vectors are copied, as the engine does: a caller may reuse its own)
+                local part = { mat = mat, pos = Vector(p.x, p.y, p.z), at = world.time, em = em }
                 for _, k in ipairs({ "SetVelocity", "SetDieTime", "SetStartAlpha", "SetEndAlpha",
                         "SetStartSize", "SetEndSize", "SetRoll", "SetRollDelta", "SetAirResistance",
-                        "SetStartLength", "SetEndLength", "SetGravity", "SetCollide", "SetBounce" }) do
-                    part[k] = function(self, v) self[k:sub(4)] = v end
+                        "SetStartLength", "SetEndLength", "SetGravity", "SetCollide", "SetBounce", "SetLighting" }) do
+                    part[k] = function(self, v)
+                        self[k:sub(4)] = VA.isvector(v) and Vector(v.x, v.y, v.z) or v
+                    end
                 end
                 function part:SetColor(r, g, b) self.color = { r = r, g = g, b = b } end
                 R.particles[#R.particles + 1] = part
                 return part
             end
+            function em:SetPos(p) self.pos = Vector(p.x, p.y, p.z) end
             function em:Finish() self.finished = true end
+            R.emitters[#R.emitters + 1] = em
             return em
         end
         function env.CreateSound(ent, path)
@@ -1800,15 +1932,12 @@ function M.Realm(world, which)
     local dirStack = {}
 
     local function readFile(rel)
-        local fh = io.open(M.ROOT .. "/lua/" .. rel, "r")
+        local src = fileText(M.ROOT .. "/lua/" .. rel)
         for _, root in ipairs(M.EXTRA_ROOTS) do
-            if fh then break end
-            fh = io.open(root .. "/" .. rel, "r")
+            if src then break end
+            src = fileText(root .. "/" .. rel)
         end
-        if not fh then return nil end
-        local src = fh:read("*a")
-        fh:close()
-        return src
+        return src or nil
     end
 
     local function resolve(path)
@@ -1824,7 +1953,7 @@ function M.Realm(world, which)
     function R:runFile(rel)
         local src = readFile(rel)
         if not src then error("no such file lua/" .. rel) end
-        local chunk, err = loadstring(src, "@lua/" .. rel)
+        local chunk, err = compiled(rel, src)
         if not chunk then error(err, 0) end
         setfenv(chunk, env)
         dirStack[#dirStack + 1] = rel:match("^(.*)/[^/]*$") or ""

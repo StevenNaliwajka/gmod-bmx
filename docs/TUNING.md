@@ -178,8 +178,8 @@ rides, brakes, skids, steers from lean, hops, holds a wheelie at 34-45 degrees
 with the rear wheel down 86-91% of the hold, and tracks a commanded lean to
 within 11 degrees of 25.
 
-It has still **never been ridden by a human**, so nothing here is known about
-how it feels. Every number below is derived or measured, not played.
+Players have ridden it on the Workshop since 2026-10-05, and nobody has written down a
+tuning pass: every number below is derived or measured, not set by feel.
 
 ### The two things that were wrong, and how they hid
 
@@ -266,8 +266,8 @@ below requirement and both times it read as a tuning problem.
 
 ## Known-untuned
 
-Everything below the level of "it behaves correctly". v0.1.0 has never been
-ridden by a human. The numbers in `sh_config.lua` are
+Everything below the level of "it behaves correctly". No rider has sat down with
+`bmx_debug 1` and judged these one by one. The numbers in `sh_config.lua` are
 derived from real BMX figures and scaled for Source's gravity, with the
 derivation written next to each one so you know which are physics and which are
 taste. Expect to change most of the taste ones.
@@ -335,17 +335,21 @@ network, and a stiffer controller only moves the part after it.
 
 | net_fakelag | ping shown | networked median (ms) | predicted median (ms) | min | max | date / tickrate |
 |---|---|---|---|---|---|---|
-| 0 (baseline) | | | | | | |
-| 50 | | | | | | |
-| 100 | | | | | | |
-| 150 | | | | | | |
+| 0 (baseline) | 5 | 115 | 79 | | | 2026-11-12 / 66 |
+| 50 | 53-56 | 177 | 89 | | | 2026-11-12 / 66 |
+| 100 | 99-102 | 218 | 161 | | 314 (predicted) | 2026-11-12 / 66 |
+| 150 | 148-149 | 385 | 329 | | | 2026-11-12 / 66 |
+
+(GPU gate run 16, eight taps each; docs/TESTING.md has the run. The min and max columns were not
+kept beyond the one that stood out.)
 
 **Expected, not measured:** the networked column should sit near
 `ping + cl_interp (0.1 s) + about one server tick + the controller's own rise`,
 and the predicted column should drop by roughly `ping + cl_interp` from it. If
 it does not, the prediction's horizon is wrong: `P.Horizon` in `sh_predict.lua`.
 
-The prediction (`bmx_predict`, default 0) ships OFF until this table says it helps;
-`tools/bench/netdemo.sh` fills it on the GPU client against the CI game server. The lag
+The prediction (`bmx_predict`, default 0) ships OFF: it takes 36-88 ms off up to 50 ms of lag, but
+only about 56 at 100-150, with that one 314 ms worst. `tools/bench/netdemo.sh` measures it again on
+the GPU client against the CI game server. The lag
 compensation (`bmx_lagcomp`) is ON since 1.4.4 (docs/goals/README.md says why). See
 docs/DESIGN.md section 5.

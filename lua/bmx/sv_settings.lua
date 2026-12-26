@@ -40,11 +40,6 @@ S.ServerFile = "bmx/server.json"
 
 util.AddNetworkString("bmx_setting")
 
-local function say(ply, msg)
-    msg = "[BMX] " .. msg
-    if IsValid(ply) then ply:ChatPrint(msg) else print(msg) end
-end
-
 local function setConVar(row, value)
     local cv = GetConVar(row.name)
     if not cv then return false end
@@ -58,32 +53,32 @@ end
 --------------------------------------------------------------------------
 function S.Request(ply, op, name, value)
     if not BMX.Can(ply, S.PRIV) then
-        return false, "you do not have permission to change BMX server settings"
+        return false, BMX.L("you do not have permission to change BMX server settings")
     end
 
     if op == S.OP_RESET_ALL then
         for _, row in ipairs(S.Rows("server")) do setConVar(row, row.default) end
-        return true, "every BMX server setting is back to its default"
+        return true, BMX.L("every BMX server setting is back to its default")
     end
 
     local row = S.Get(name)
     if not row or row.scope ~= "server" then
-        return false, tostring(name) .. " is not a BMX server setting"
+        return false, BMX.L("%s is not a BMX server setting", tostring(name))
     end
     if not GetConVar(row.name) then
-        return false, row.name .. " is not available on this server"
+        return false, BMX.L("%s is not available on this server", row.name)
     end
 
     if op == S.OP_RESET then
         setConVar(row, row.default)
-        return true, row.label .. " is back to " .. S.ToConVar(row, row.default)
+        return true, BMX.L("%s is back to %s", BMX.T(row.label), S.ToConVar(row, row.default))
     elseif op == S.OP_SET then
         local v, why = S.Coerce(row, value)
-        if v == nil then return false, row.label .. ": " .. why end
+        if v == nil then return false, BMX.L("%s: %s", BMX.T(row.label), BMX.T(why)) end
         setConVar(row, v)
-        return true, row.label .. " is now " .. S.ToConVar(row, v)
+        return true, BMX.L("%s is now %s", BMX.T(row.label), S.ToConVar(row, v))
     end
-    return false, "unknown request"
+    return false, BMX.L("unknown request")
 end
 
 net.Receive("bmx_setting", function(_, ply)
@@ -95,13 +90,13 @@ net.Receive("bmx_setting", function(_, ply)
     if ok then
         MsgN("[BMX] ", ply:Nick(), ": ", msg)
     else
-        say(ply, msg)
+        BMX.Tell(ply, msg)
     end
 end)
 
 concommand.Add("bmx_reset_server", function(ply)
     local ok, msg = S.Request(ply, S.OP_RESET_ALL)
-    say(ply, msg)
+    BMX.Tell(ply, msg)
 end)
 
 --------------------------------------------------------------------------

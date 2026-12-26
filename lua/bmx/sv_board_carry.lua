@@ -73,9 +73,10 @@ function C.Drop(ply)
 end
 
 -- Pick a board up: it goes back under the player's arm. Only a board nobody is
--- on, that is theirs or nobody's, within reach.
+-- on, that is theirs or nobody's, within reach, and only a player who is alive to
+-- hold it.
 function C.PickUp(ply, ent)
-    if not IsValid(ply) or not IsValid(ent) or not ent.IsBMX then return false end
+    if not IsValid(ply) or not ply:Alive() or not IsValid(ent) or not ent.IsBMX then return false end
     if ent:Bike().id ~= VEHICLE or IsValid(ent:GetDriver()) then return false end
     -- A RENTAL IS THE MACHINE'S (sv_rental.lua): picked up, it was a board of the
     -- player's for good, out of the machine's reach (it takes back what nobody rides).
@@ -83,8 +84,15 @@ function C.PickUp(ply, ent)
     if IsValid(ent.BMXOwner) and ent.BMXOwner ~= ply then return false end
     if ent:GetPos():Distance(ply:GetPos()) > 200 then return false end
     if ply:HasWeapon(C.Class) then return false end
+    -- IN HAND FIRST, THEN OFF THE GROUND. A server's loadout rules (PlayerCanPickupWeapon)
+    -- may refuse the weapon: the board used to be removed before it was given, so a player
+    -- who could not be handed it lost it.
+    local w = ply:Give(C.Class)
+    if not ply:HasWeapon(C.Class) then
+        if IsValid(w) then w:Remove() end       -- (refused, but made: not a second board on the floor)
+        return false
+    end
     SafeRemoveEntity(ent)
-    ply:Give(C.Class)
     return true
 end
 

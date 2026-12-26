@@ -1,7 +1,7 @@
 --[[--------------------------------------------------------------------------
     entities/bmx_rental/shared.lua
 
-    THE BIKE RENTAL MACHINE: a vending machine that hands out any vehicle for
+    THE BIKE RENTAL MACHINE: a kiosk that hands out any vehicle for
     free (BMX.Rental, sh_rental.lua). E on it opens its window; a click puts the
     player on what they picked, in front of the machine.
 

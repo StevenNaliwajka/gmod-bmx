@@ -70,6 +70,7 @@ function VMT:Normalize()
 end
 function VMT:IsZero() return self.x == 0 and self.y == 0 and self.z == 0 end
 function VMT:Set(b) self.x, self.y, self.z = b.x, b.y, b.z end
+function VMT:SetUnpacked(x, y, z) self.x, self.y, self.z = x, y, z end
 
 -- Direction -> Angle with a chosen up: GMod's Vector:AngleEx(up).
 function VMT:AngleEx(up)

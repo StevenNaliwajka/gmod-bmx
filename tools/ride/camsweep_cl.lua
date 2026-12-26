@@ -300,6 +300,10 @@ hook.Add("PostRender", "camsweep", function()
                 (posedAt - ik[worstK]):Length(), tostring(bike.bmxEarlyFrame == f), FrameTime() * 1000) or ""
             bad = string.format("%s %.0fu off, pelvis %.0fu from the seat (usually %.0f), the player's origin %.0fu (usually %.0f), %.0f u/s",
                 worstK, worst, d, cur.pelvisUsual or -1, od, cur.originUsual or -1, bike:GetVelocity():Length()) .. extra .. drift
+            -- which drawing the targets came from, and whether that limb was still easing
+            -- across from another's (cl_rider.lua followTarget: a model just finished)
+            local J = ply.bmxIKJump and ply.bmxIKJump[worstK]
+            bad = bad .. string.format(", targets from the %s%s", tostring(ik.src), J and J.from and ", easing across from another drawing" or "")
         end
     end
     if drawn and not posed and IsValid(bike) then bad = "drawn without the pose" end

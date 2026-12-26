@@ -60,6 +60,7 @@ UNIT="${GMOD_UNIT:-gmod}"
 OWNER="${GMOD_USER:-gmod}"
 
 BOOT_TIMEOUT="${BMX_BOOT_TIMEOUT:-240}"   # server up, addon loaded, RCON answering
+BOOT_TRIES="${BMX_BOOT_TRIES:-3}"         # starts, when one hangs before any Lua (wait_for_addon)
 # THE RUN BUDGET SCALES WITH THE SUITE. It used to be a flat 900 s, which was
 # right for 17 cases and wrong the day the suite became ~100 (slopes, curbs,
 # parks, tricks, games, three bikes): pipeline 980 died at "case 85/99" with the
@@ -76,7 +77,8 @@ BOOT_TIMEOUT="${BMX_BOOT_TIMEOUT:-240}"   # server up, addon loaded, RCON answer
 # the suite is slow.
 RUN_TIMEOUT="${BMX_RUN_TIMEOUT:-900}"     # budget floor, suite start to results file
 RUN_PER_CASE="${BMX_RUN_PER_CASE:-20}"    # seconds budgeted per case
-RUN_MAX="${BMX_RUN_MAX:-2700}"            # budget ceiling
+RUN_MAX="${BMX_RUN_MAX:-3900}"            # budget ceiling: BMX (Mode)'s run is every case here and its
+                                          # own, 351 at ~8 s; 2700 s stopped it at case 343 (2026-12-25)
 RUN_STALL="${BMX_RUN_STALL:-420}"         # no progress change for this long = wedged
 REF=""
 CASE=""
@@ -112,6 +114,33 @@ evidence() {
   ls -1t "$keep"/wedge-*.log 2>/dev/null | tail -n +11 | xargs -r rm -f
   echo "bmx-test: server console saved to $f; its last 60 lines:" >&2
   tail -n 60 "$f" >&2
+}
+
+# A START THAT HANGS BEFORE ANY LUA IS THE BOX, NOT THE ADDON. Since the game update of
+# 2026-12-21 srcds sometimes sits at 100% CPU after "Network: IP" for 5-10 minutes, more often
+# when the host is busy, and the same commit loads in seconds on the next start. So a start that
+# has shown no Lua by the limit is made again, BOOT_TRIES in all. One whose console has a word
+# from the addon or a Lua error is the addon's fault and fails at once. Both leave the console.
+wait_for_addon() {
+  local try=1 waited=0
+  until grep -qas '\[BMX\].*loaded (server)' "$CONSOLE"; do
+    sleep 2; waited=$((waited + 2))
+    systemctl is-active --quiet "$UNIT" || die "$UNIT died during startup -- journalctl -u $UNIT"
+    [ "$waited" -ge "$BOOT_TIMEOUT" ] || continue
+    evidence
+    if grep -qasE '\[BMX|\[ERROR\]|\.lua:[0-9]' "$CONSOLE"; then
+      die "the addon started to load and never finished within ${BOOT_TIMEOUT}s: read the console above."
+    fi
+    [ "$try" -lt "$BOOT_TRIES" ] || die \
+"no Lua ran within ${BOOT_TIMEOUT}s of a start, $BOOT_TRIES starts in a row.
+       The box is starved or stuck (uptime, /proc/pressure), or the addon is unreadable
+       (check ownership of $(dirname "$ADDON_DIR"))."
+    try=$((try + 1)); waited=0
+    say "no Lua within ${BOOT_TIMEOUT}s: the server hung in its own start. Start $try of $BOOT_TRIES"
+    : > "$CONSOLE" 2>/dev/null || true
+    systemctl restart "$UNIT" || die "systemctl restart $UNIT failed"
+  done
+  say "addon loaded after ${waited}s"
 }
 
 [ -d "$ADDON_DIR" ] || die "no addon checkout at $ADDON_DIR"
@@ -235,16 +264,8 @@ say "restarting $UNIT on $TEST_MAP"
 systemctl restart "$UNIT" || die "systemctl restart $UNIT failed"
 
 # --- 4. wait for the addon to actually load ----------------------------------
+wait_for_addon
 waited=0
-until grep -qas '\[BMX\].*loaded (server)' "$CONSOLE"; do
-  sleep 2; waited=$((waited + 2))
-  systemctl is-active --quiet "$UNIT" || die "$UNIT died during startup -- journalctl -u $UNIT"
-  [ "$waited" -lt "$BOOT_TIMEOUT" ] || die \
-"the addon never announced itself within ${BOOT_TIMEOUT}s.
-       The server may be up with the addon unreadable (check ownership of
-       $(dirname "$ADDON_DIR")) or not parsing (tools/syntax-check.sh)."
-done
-say "addon loaded after ${waited}s"
 
 # RCON comes up a little after the addon does; a refused connect here is a race,
 # not a fault, so retry rather than failing the run on it.

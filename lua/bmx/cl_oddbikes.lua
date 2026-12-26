@@ -64,13 +64,13 @@ end
 BMX.OddSpin = spinOf
 
 -- The wheel's axle point and whether it found ground, at every level of detail.
-local function axleOf(ent, H, wd, C, lod, sag)
+local function axleOf(ent, H, wd, C, lod, sag, i)
     local lift = C.Wheel.restLength
     local r = wd.radius or C.Wheel.radius
     if lod >= 2 then
         return ent:LocalToWorld(wd.pos + Vector(0, 0, sag)), ent:GetGrounded()
     end
-    return H.axle(ent, wd.pos + Vector(0, 0, lift), r)
+    return H.axle(ent, wd.pos + Vector(0, 0, lift), r, i)
 end
 
 -- The two cranks and pedals on a hub, and the IK targets for the feet. `angle` is the
@@ -154,6 +154,7 @@ local function unicycleModel(ent, model, hub, fwd, up, right, spin, lod, col, ik
     local L = model.layout
     local left = -right
     local function frameMap(m) return hub + fwd * m.x + left * m.y + up * m.z end
+    ent.bmxLockMap = frameMap       -- (a lock is on the fork: cl_lock.lua)
     local zero = Vector(0, 0, 0)
     local function wheelMap(m) return frameMap(turnY(m, zero, spin)) end
     local function tip(side)
@@ -182,7 +183,7 @@ BMX.Drawers.unicycle = function(ent, H, lod, debug)
     local r = wd.radius or C.Wheel.radius
     local col = BMX.PaletteColor(ent:GetColorIndex())
 
-    local hub, hit = axleOf(ent, H, wd, C, lod, sag)
+    local hub, hit = axleOf(ent, H, wd, C, lod, sag, 1)
     local spin = spinOf(ent, "wheel", r, hit, dt)
     local seat = ent:LocalToWorld(Vector(0, 0, C.Chassis.seatOffset.z + sag - 1.5))
     local ik = {}
@@ -254,6 +255,7 @@ local function pennyModel(ent, model, S, ik)
     local phi = math.atan2(right:Dot(a:Cross(b)), a:Dot(b))
     local rPos = S.rPos
     local function Pf(m) return rPos + rotVec(P0(m) - rA0, right, phi) end
+    ent.bmxLockMap = Pf             -- (a lock is on the rear fork: cl_lock.lua)
     local upF = rotVec(up, right, phi)
     -- (the rider rides this frame: cl_rider.lua, BMX.RiderFollowFrame)
     ent.bmxFrameMap = { Pf = Pf, P0 = P0, lift0 = Vector(0, 0, S.sag),
@@ -312,8 +314,8 @@ BMX.Drawers.pennyfarthing = function(ent, H, lod, debug)
         fAxle = sFwd:Cross(up)
         fAxle:Normalize()
     end
-    local fPos, fHit = axleOf(ent, H, fwdDef, C, lod, sag)
-    local rPos, rHit = axleOf(ent, H, rearDef, C, lod, sag)
+    local fPos, fHit = axleOf(ent, H, fwdDef, C, lod, sag, 1)
+    local rPos, rHit = axleOf(ent, H, rearDef, C, lod, sag, 2)
     local fSpin = spinOf(ent, "front", rf, fHit, dt)
     local rSpin = spinOf(ent, "rear", rr, rHit, dt)
     local ik = {}
@@ -369,27 +371,4 @@ BMX.Drawers.pennyfarthing = function(ent, H, lod, debug)
     ik.src = "simple"
     ent.ikTargets = ik
     ent.crankAngle = fSpin
-end
-
---------------------------------------------------------------------------
--- THE BIKE LOCK, drawn (G13, sv_lock.lua): a chain looped round the rear wheel and down to
--- the ground, and a padlock where it closes. For every vehicle, whoever draws it: the
--- bike's own Draw and the drawers above both call it when the bike's `Locked` is set.
---------------------------------------------------------------------------
-function BMX.DrawLock(ent)
-    local H = BMX.Draw
-    if not H then return end
-    local C = ent:Cfg()
-    local fwd, up, right = ent:GetForward(), ent:GetUp(), ent:GetRight()
-    local half = C.Wheel.wheelbase * 0.5
-    local r = C.Wheel.radius
-    local hub = ent:LocalToWorld(Vector(-half, 0, 0))
-    local col = H.COL.chrome
-    -- The links: a ring in the wheel's plane, a little inside the tyre, not turning.
-    H.ring(hub + right * 3, fwd, up, r * 0.78, 0.9, col, 14)
-    -- ...and the chain from the ring to the ground, and a padlock at the join.
-    local foot = hub - up * (r + 1) + fwd * 2
-    local at = hub - up * (r * 0.78) + right * 3
-    H.tube(at, foot + right * 3, 0.9, col)
-    H.solid("box", at - up * 2, ent:GetAngles(), Vector(3.2, 2.2, 4), H.COL.part, H.MAT.satin)
 end

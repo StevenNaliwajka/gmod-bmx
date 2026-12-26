@@ -334,8 +334,13 @@ local TOP_LEVEL = {
     barBack = true,
     -- the built-in detailed model to draw: "bmx" (cl_bikegeo.lua), or nil for the simple bike
     look = true,
+    -- what is written on its frame and tyres: a livery's name (cl_livery.lua); absent, its
+    -- id's, or its look's
+    livery = true,
     -- a box small props ride in (G12, sv_basket.lua)
     basket = true,
+    -- where the bike lock is drawn on it while it is locked (cl_lock.lua)
+    lockAt = true,
     -- what R rings on the ground (sh_bell.lua): a key in BMX.Sounds ("horn"), or
     -- false for nothing; absent, the bike bell
     bell = true,
@@ -461,6 +466,23 @@ function BMX.CheckBasket(b, bad)
     end
 end
 
+-- WHERE THE BIKE LOCK GOES (cl_lock.lua): `lockAt = { at = Vector, legs = Vector,
+-- pitch = degrees, round = "what it goes round" }`, `at` from the rear axle.
+local LOCK_KEYS = { at = "Vector", legs = "Vector", pitch = "number", round = "string" }
+local function checkLockAt(a, bad)
+    if a == nil then return end
+    if not istable(a) then bad[#bad + 1] = "lockAt must be a table { at }" return end
+    for k, v in pairs(a) do
+        local want = LOCK_KEYS[k]
+        if not want then bad[#bad + 1] = string.format("lockAt has unknown key %q", tostring(k))
+        elseif not ((want == "Vector" and isvector(v)) or type(v) == want) then
+            bad[#bad + 1] = string.format("lockAt.%s must be a %s", k, want)
+        end
+    end
+    if a.at == nil then bad[#bad + 1] = "lockAt needs at, the crossbar's middle from the rear axle" end
+    if isvector(a.legs) and a.legs:Length() < 1e-3 then bad[#bad + 1] = "lockAt.legs must point somewhere" end
+end
+
 function BMX.ValidateVehicle(def)
     local bad = {}
     local id = tostring(def.id)
@@ -472,6 +494,11 @@ function BMX.ValidateVehicle(def)
     if def.barBack ~= nil and not (isnumber(def.barBack) and def.barBack >= 0 and def.barBack <= 4) then
         bad[#bad + 1] = "barBack must be a number of design inches, 0 to 4"
     end
+    if def.livery ~= nil and not isstring(def.livery) then
+        bad[#bad + 1] = "livery must be a livery's name (cl_livery.lua)"
+    end
+
+    checkLockAt(def.lockAt, bad)
 
     if not (isstring(def.id) and def.id:match("^[%w_]+$")) then
         bad[#bad + 1] = "id must be letters, digits and underscores"

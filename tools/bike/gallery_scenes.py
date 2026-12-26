@@ -29,6 +29,7 @@ V = {  # key: file, label, paint (each vehicle's registry colorIndex, BMX.Palett
     "twinlink": ("twinlink.txt", "Twin-Link DH Bike", "Lime"),
     "fourbar": ("fourbar.txt", "Four-Bar DH Bike", "Magenta"),
     "highpivot": ("highpivot.txt", "High-Pivot DH Bike", "Orange"),
+    "trail": ("trail.txt", "Trail Bike", "Green"),
     "unicycle": ("unicycle.txt", "Unicycle", "Teal"),
     "penny": ("penny.txt", "Penny-Farthing", "Cyan"),
     "ebike": ("ebike.txt", "E-Bike", "Teal"),
@@ -38,10 +39,11 @@ V = {  # key: file, label, paint (each vehicle's registry colorIndex, BMX.Palett
     "skateboard": ("skateboard.txt", "Skateboard", "Teal"),
     "scooter": ("scooter.txt", "Kick Scooter", "Orange"),
     "skates": ("skates.txt", "Inline Skates", "Red"),
-    # the ready-made parks (BMX.Park.Presets), which between them use all 15 pieces
+    # the ready-made parks (BMX.Park.Presets), which between them use all 18 pieces
     "street_plaza": ("preset_street_plaza.txt", "Street plaza", None),
     "vert_ramp": ("preset_vert_ramp.txt", "Vert ramp", None),
     "dirt_line": ("preset_dirt_line.txt", "Dirt line", None),
+    "city_spot": ("preset_city_spot.txt", "City spot", None),
     "rack": ("rack.txt", "Bike Rack", None),           # tools/bike/export_drawn.lua rack
     "bmx_locked": ("bmx_locked.txt", "BMX, locked", "Red"),   # the BMX with export_drawn.lua lock added
 }
@@ -120,12 +122,12 @@ def write(name, spec):
 AZ, EL = -53, 15
 cam = {"az": AZ, "el": EL, "fov": 32, "fit": 0.9}
 
-write("garage", {"size": [1280, 720], "ss": 2, "camera": dict(cam, el=40, fit=0.9, lift=0.1),   # 4 rows since the DH bikes: from higher up, so the rows do not overlap
-                 "caption": "20 rides, every one built in code", "labels": True, "label_px": 13, "label_drop": 0.04,
-                 "models": row(["dh", "twinlink", "fourbar", "highpivot"], AZ, 12, depth=285)
+write("garage", {"size": [1280, 720], "ss": 2, "camera": dict(cam, el=40, fit=0.93, lift=0.3),   # 4 rows since the DH bikes: from higher up, so the rows do not overlap
+                 "caption": "21 rides, every one built in code", "labels": True, "label_px": 13, "label_drop": 0.04,
+                 "models": row(["dh", "twinlink", "fourbar", "highpivot"], AZ, 24, depth=312, shift=40)   # clear of the caption, its labels clear of the child seat
                  + row(["dirtbike", "emoto", "city", "tandem", "road"], AZ, 10, depth=190)
                  + row(["penny", "cruiser", "ebike", "moped", "fixie"], AZ, 12, depth=95)
-                 + row(["unicycle", "mini", "bmx", "scooter", "skateboard", "skates"], AZ, 16, depth=0)})
+                 + row(["unicycle", "mini", "bmx", "trail", "scooter", "skateboard", "skates"], AZ, 21, depth=0)})
 write("family", {"size": [1280, 720], "ss": 2, "camera": dict(cam, fit=0.86), "labels": True,
                  "caption": "The BMX family: 24, 20 and 16 inch wheels",
                  "models": row(["cruiser", "bmx", "mini"], AZ, 14)})
@@ -140,6 +142,9 @@ write("downhill", {"size": [1280, 720], "ss": 2, "camera": dict(cam, el=30, fit=
                     "caption": "Four downhill bikes: single pivot, twin-link, four-bar and high pivot",
                     "models": row(["dh", "twinlink"], AZ, 24, depth=115, above=True, shift=-18)
                     + row(["fourbar", "highpivot"], AZ, 40, shift=20)})
+write("trail", {"size": [1280, 720], "ss": 2, "camera": dict(cam, el=14, fit=0.86), "labels": True,
+                "caption": "Up the hill and back down it: a hardtail trail bike beside a downhill bike",
+                "models": row(["trail", "dh"], AZ, 20)})
 write("boards", {"size": [1280, 720], "ss": 2, "camera": dict(cam, el=20, fit=0.86), "labels": True,
                  "caption": "Push, ollie, kick and stride: a board, a scooter and skates",
                  "models": row(["scooter", "skateboard", "skates"], AZ, 8)})
@@ -176,8 +181,8 @@ write("turn-park", {"size": [640, 360], "ss": 2, "camera": dict(cam, el=32, fit=
 write("rack", {"size": [632, 296], "ss": 2, "camera": dict(cam, az=-40, el=24, fit=0.84, lift=0.3),
                "models": [model("rack", [0, 0], label=False)] + row(["bmx"], AZ, 0, label=False, shift=62)})
 write("lock", {"size": [632, 296], "ss": 2,
-               "camera": {"az": -118, "el": 20, "fov": 30, "dist": 92,
-                          "anchor": {"model": 0, "name": "rear", "offset": [8, -3, -3]}},
+               "camera": {"az": 122, "el": 16, "fov": 30, "dist": 70,       # from the left: the crossbar's side
+                          "anchor": {"model": 0, "name": "rear", "offset": [6, 3, 2]}},
                "models": [model("bmx_locked", [0, 0], label=False)]})
 write("icon-turn", {"size": [512, 512], "ss": 2, "camera": dict(cam, el=16, fit=0.94),
                     "turntable": {"frames": 30, "degrees": 360, "ms": 70},
@@ -200,7 +205,7 @@ def front_of(key, ahead, along, az=AZ):
 
 
 write("park-vert", {"size": [1280, 720], "ss": 2, "camera": dict(cam, el=30, fit=0.92, lift=0.35),
-                    "caption": "15 ramps, rails and ledges in three sizes: the Vert ramp park",
+                    "caption": "18 ramps, rails and street spots in three sizes: the Vert ramp park",
                     "models": [model("vert_ramp", [0, 0], label=False),
                                model("bmx", front_of("vert_ramp", 40, -140), label=False),
                                model("cruiser", front_of("vert_ramp", 70, 60), yaw=25, label=False)]})

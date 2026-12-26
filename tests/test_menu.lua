@@ -78,6 +78,21 @@ T.test("menu: /bike in chat opens the window on that player's client and is swal
     T.eq(sv.env.hook.Run("PlayerSay", ply, "nice bike", false), nil, "other chat is left alone")
 end)
 
+T.test("menu: /guide in chat opens the controls and tricks on that player's client, and closes them", function()
+    local sv, cl = both()
+    local ply = looker(sv)
+    local M = sv.env.BMX.Menu
+    for _, w in ipairs({ "/guide", "!guide", " /Controls " }) do T.ok(M.IsGuideCommand(w), w .. " is it") end
+    for _, w in ipairs({ "/bike", "guide", "/guide me" }) do T.ok(not M.IsGuideCommand(w), w .. " is not") end
+    for _, want in ipairs({ true, false }) do
+        local before = #sv.world.wire
+        T.eq(sv.env.hook.Run("PlayerSay", ply, "/guide", false), "", "swallowed")
+        T.eq(deliver(cl, before, "bmx_menu_open", nil), 0, "not the window")
+        T.eq(deliver(cl, before, "bmx_menu_guide", nil), 1, "the guide's own message, to them")
+        T.eq(cl.env.BMX.TricksOverlayVisible(), want, want and "it opens" or "again, it closes")
+    end
+end)
+
 T.test("menu: a park click places that piece where the player looks, facing their way, with undo", function()
     local sv, cl = both()
     local ply = looker(sv)

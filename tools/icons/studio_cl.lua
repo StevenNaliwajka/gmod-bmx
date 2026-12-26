@@ -7,8 +7,8 @@
     drawn twice, on black and on white, and compose.py takes the difference as the
     matte, so the icon has clean edges whatever the item's colours are.
 
-    Things with no entity of their own (the skates, the lock) are drawn below with
-    the same primitives and colours the game draws them with.
+    Things with no entity of their own (the skates, the lock) are drawn below by the
+    functions that draw them in the game.
 ----------------------------------------------------------------------------]]
 local SZ = 512
 local rt = GetRenderTargetEx("bmxstudio_rt3", SZ, SZ, RT_SIZE_LITERAL, MATERIAL_RT_DEPTH_SEPARATE,
@@ -55,29 +55,12 @@ CUSTOM.weapon_bmx_skates = {
     end,
 }
 CUSTOM.weapon_bmx_lock = {
-    mins = Vector(-1, -6, 0), maxs = Vector(1, 6, 18),
+    -- standing on its crossbar: the model and the drawing a locked bike and the hand have
+    -- (bmx/cl_lock.lua), so the picture is that lock
+    mins = Vector(-1, -5, 0), maxs = Vector(1, 5, 11.7),
+    ready = function() return BMX.LockModel() ~= nil end,
     draw = function(o)
-        render.SetColorMaterial()
-        local steel = Color(112, 118, 130)
-        local r, w = 4.6, 0.95
-        local base = o + Vector(0, 0, 4)
-        -- the shackle: two legs and a half circle on top
-        for _, y in ipairs({ -r, r }) do
-            render.DrawBox(base + Vector(0, y, 0), Angle(0, 0, 0), Vector(-w, -w, 0), Vector(w, w, 9), steel)
-        end
-        local top = base + Vector(0, 0, 9)
-        local steps = 24
-        for i = 0, steps - 1 do
-            local a0, a1 = math.pi * i / steps, math.pi * (i + 1) / steps
-            local p0 = top + Vector(0, r * math.cos(a0), r * math.sin(a0))
-            local p1 = top + Vector(0, r * math.cos(a1), r * math.sin(a1))
-            local mid, d = (p0 + p1) / 2, p1 - p0
-            render.DrawBox(mid, d:Angle(), Vector(-d:Length() / 2 - 0.15, -w, -w), Vector(d:Length() / 2 + 0.15, w, w), steel)
-        end
-        -- the crossbar with the barrel lock
-        render.DrawBox(base, Angle(0, 0, 0), Vector(-1.6, -r - 2.2, -2.2), Vector(1.6, r + 2.2, 1.6), Color(232, 190, 40))
-        render.DrawBox(base, Angle(0, 0, 0), Vector(-1.7, -r - 2.3, -0.5), Vector(1.7, r + 2.3, 0.2), Color(30, 30, 34))
-        render.DrawSphere(base + Vector(-1.65, r + 1.0, -0.3), 0.7, 12, 8, Color(150, 150, 150))
+        BMX.DrawLockAt(o + Vector(0, 0, 0.8), Vector(0, 1, 0), Vector(0, 0, 1), nil, 0)
     end,
 }
 
@@ -88,7 +71,7 @@ local PARKDIR = Vector(-0.85, -0.7, 0.75)  -- in front of the ramp face, from ab
 -- edge with the sign on its local +z, so it is shot from in front of that.
 local DIRS = {
     weapon_bmx_skates = Vector(0.3, -1, 0.5),
-    weapon_bmx_lock = Vector(0.5, -1, 0.25),
+    weapon_bmx_lock = Vector(0.86, -0.52, 0.27),   -- across the U, not along it
     bmx_leaderboard = Vector(-0.2, -0.35, 1),
     -- the rack's cradles run along its local y: seen from the side they stand apart
     bmx_bike_rack = Vector(-1, -0.4, 0.6),

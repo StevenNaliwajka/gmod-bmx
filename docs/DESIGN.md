@@ -695,8 +695,8 @@ comes it lands on the rail's top and rolls.
 | 1 | Raycast wheels, suspension, drive, brakes, skids | done |
 | 2 | Lean PD, derived steering, balance assist | done |
 | 3 | Wheelies, stoppies, bunny hop, air mode, tricks | done |
-| 4 | Crash and ejection, damage, sound | done, placeholder sounds |
-| 6f | Rolling, skid, freewheel and landing sound | done, base-game placeholders |
+| 4 | Crash and ejection, damage, sound | done |
+| 6f | Rolling, skid, freewheel and landing sound | done, the addon's own (`tools/sound/make_sounds.py`) |
 | 5 | Headless regression harness (bot rider, no client) | done |
 | 6 | First live bring-up: six engine traps found and fixed | done |
 | 6b | Tyre integration, drag, and a harness that measured falling bikes | done |
@@ -732,8 +732,8 @@ lowest point toward the ground. It reproduces the ray exactly on the level and
 under pure lean and differs only under pitch. The client draws the wheels from
 the same function, so they are drawn where the simulation has them.
 
-**It has still never been ridden by a human**, so nothing is known about how it
-feels; that is phase 7 and it is the only thing a harness cannot answer.
+**How it feels has not been tuned by a rider** (players ride it, nobody has recorded a pass over
+the values in docs/TUNING.md); that is phase 7 and it is the only thing a harness cannot answer.
 
 The harness in phase 5 is what makes that split workable: correctness runs
 headless and continuously on a server with no graphics hardware, so the only
@@ -791,8 +791,8 @@ triangles (swept and lathed tubes, extruded plates, lofted saddle and cranks:
 ~75k triangles), `bmx/cl_bikemesh.lua` turns it into IMeshes once per bike size
 (in a coroutine, a few ms a frame; the simple bike stands in meanwhile), makes
 its VertexLitGeneric materials over render-target textures (white base, flat
-normal map for Phong, a fixed HL2 reflection cubemap, the down-tube graphic and
-tyre lettering drawn at runtime), and lights it. `cl_init.lua`'s `DrawDetailed`
+normal map for Phong, a fixed HL2 reflection cubemap, each vehicle's frame
+graphic and tyre lettering drawn at runtime from `bmx/cl_livery.lua`), and lights it. `cl_init.lua`'s `DrawDetailed`
 places each rigid part -- frame, fork, bars, both wheels, cranks, two pedals --
 by one matrix read off a point map, so the tricks (whip, barspin, turndown)
 compose exactly the rotations the simple bike uses, and the rider's hands and
@@ -843,11 +843,31 @@ sound file is small, easy to extract and feels less like theft than a model.
 It is not: a Workshop item with lifted game audio gets the item removed and the
 account warned, and the repository behind it follows.
 
-So the addon ships no audio either. Everything in `sh_sound.lua` is a base-game
-path, which means zero content dependency, nothing to license, and not one byte
-in the `.gma` -- and the suite walks every entry to prove the file is really
-there, because a wrong path is silent for the player and noisy in their console.
-They are placeholders, and each one records what it stands in for so replacing
-it is a one-line edit rather than a guess. If real audio is ever recorded or
-sourced CC0 or CC BY 4.0, it lands beside the model with the same rules: stated licence,
-separate from the code.
+So the addon's sounds are COMPUTED: `tools/sound/make_sounds.py` works each one out
+from the physics of the thing it is and writes the same bytes every time, so they are
+original work (`sound/bmx/LICENSE.txt`). `tools/sound/check_sounds.py` measures them
+(clipping, offset, a loop's seam, loudness) and draws them. Three entries of
+`sh_sound.lua` are still base-game paths (the wind, a splash, the puff of a colour
+change). The suite walks every entry to prove the file is really there, because a
+wrong path is silent for the player and noisy in their console. Any recorded audio
+would follow the model's rules: CC0 or CC BY 4.0, a stated licence, separate from the
+code.
+
+**What a surface sounds like** is asked where the sound is made. A landing is the
+server's one-shot, so it reads the material the wheel's own trace found
+(`wheel.groundMat`); a skid and a grind are the client's loops, so the client looks,
+with one short trace, when they start. A park piece goes by its shape id: its base
+model is a stock cube and the material is the cube's.
+
+**What a ride does to the ground** (`sh_effects.lua`, `cl_effects.lua`): tyre marks, dust,
+the puff of a hard landing, the scatter of a crash. The client makes them from what it
+already has: drawing a wheel traces the ground for it, and `axlePos` keeps what that
+trace found (`ent.wheelContacts[i]`: the contact point, normal, material and entity), so
+the effects trace nothing and a vehicle nobody draws leaves nothing. The server adds two
+things only it knows: which wheels are sliding (`GetSkidWheels`, a bit each in the order
+of the wheel list) and that a landing or a crash happened (`bmx_effect`, unreliable, to
+the PVS). The marks are the addon's own ring of 256 quads and not map decals, faded over
+12 s; 160 particles at most are alive at once; nothing is made or drawn past 1500 units;
+`bmx_effects 0` turns it all off. A drawer of your own passes the wheel's index as
+`axlePos`'s last argument to get marks and dust. `tools/bike/export_effects.lua` and
+`effects_sheet.py` draw them offline.

@@ -119,3 +119,50 @@ T.test("the net wire rejects a read that does not match its write", function()
     cl.env.net.Receive("x", function() cl.env.net.ReadFloat() end)
     T.errors(function() cl:deliver(world.wire[1]) end, "read 1 of 2", "short read")
 end)
+
+T.test("hook: an object id is the first argument, its hook goes when it does, and a test can order the walk", function()
+    local F = require("lib.fixture")
+    local _, world = F.server()
+    local cl = F.client(world)
+    local E = cl.env
+    local got
+    local ent = cl.makeEntity("prop_physics")
+    E.hook.Add("ShimEvent", ent, function(self, a) got = { self, a } end)
+    E.hook.Run("ShimEvent", 7)
+    T.ok(got[1] == ent and got[2] == 7, "the object, then the arguments")
+    ent:Remove()
+    got = nil
+    E.hook.Run("ShimEvent", 7)
+    T.eq(got, nil, "not called once the object is gone")
+    T.eq(E.hook.GetTable().ShimEvent[ent], nil, "and dropped")
+    E.hook.Add("ShimEvent", "a", function() return "a" end)
+    E.hook.Add("ShimEvent", "b", function() return "b" end)
+    T.eq(E.hook.Run("ShimEvent"), "a", "alphabetical unless told")
+    cl.hookOrder.ShimEvent = { "b" }
+    T.eq(E.hook.Run("ShimEvent"), "b", "b asked first when named")
+    local n = #cl.errors
+    E.hook.Add("ShimEvent", 5, function() end)
+    T.eq(#cl.errors, n + 1, "a number is no id")
+end)
+
+-- A CI job's VM pays about 17 ms for each file it opens, and every case makes its own realms.
+T.test("the addon's files are read once a process, and each realm still runs its own copy", function()
+    local a = gmod.Realm(gmod.World(), "sv")
+    a:boot()
+    local n, open = 0, io.open
+    io.open = function(p, ...)
+        if p:find("%.lua$") then n = n + 1 end
+        return open(p, ...)
+    end
+    local ok, b = pcall(function()
+        local r = gmod.Realm(gmod.World(), "sv")
+        r:boot()
+        return r
+    end)
+    io.open = open
+    T.ok(ok, b)
+    T.eq(n, 0, "Lua files opened by the second realm")
+    T.ok(a.env.BMX and b.env.BMX and a.env.BMX ~= b.env.BMX, "two realms, two BMX tables")
+    a.env.BMX.ShimMark = true
+    T.eq(b.env.BMX.ShimMark, nil, "a change in one is not in the other")
+end)

@@ -1,11 +1,9 @@
 --[[--------------------------------------------------------------------------
     bmx/cl_sound.lua
 
-    What a BMX sounds like. The sound table itself is sh_sound.lua: most entries
-    are sounds that ship with Garry's Mod (zero content dependencies, nothing
-    lifted from another game; docs/DESIGN.md section 8), and the ones that matter
-    most -- the bell, the freewheel, the tyres, the engines -- are the addon's own,
-    synthesised by tools/sound/make_sounds.py.
+    What a BMX sounds like. The sound table itself is sh_sound.lua: nearly every entry
+    is the addon's own, synthesised by tools/sound/make_sounds.py. A skater's loops
+    are cl_skates.lua's, through the same BMX.DriveLoop.
 
     WHAT PLAYS IS WHAT THE VEHICLE HAS. A skateboard has no freewheel to tick and
     no tyres to hum; a motorbike has no pawls. Each loop asks the vehicle
@@ -28,7 +26,7 @@ BMX = BMX or {}
 if not CLIENT then return end
 
 -- Precache, so the first skid is not the first time the engine goes looking for
--- the file. These all ship with the game, so this is cheap and cannot fail.
+-- the file.
 -- A sound with variants is a pattern (a %d in the path): each numbered file is
 -- precached, not the pattern, which names no file at all.
 for _, s in pairs(BMX.Sounds) do
@@ -88,7 +86,8 @@ function BMX.WarmSounds()
         timer.Simple(0.5, function() patch:Stop() end)
     end)
 end
-BMX.WarmFirst = { "roll", "roll_wheel", "wind", "freewheel", "motor", "engine", "engine2t" }
+BMX.WarmFirst = { "roll", "roll_wheel", "wind", "freewheel", "motor", "engine", "engine2t",
+    "chain", "engine_start", "engine2t_start", "skid", "skid_dirt", "grind", "grind_ledge" }
 hook.Add("InitPostEntity", "BMX.WarmSounds", function() timer.Simple(2, BMX.WarmSounds) end)
 
 --------------------------------------------------------------------------
@@ -194,13 +193,14 @@ end)
 local live = {}
 
 -- Every loop a bike can have, so stopAll and the sweep never miss one.
-local LOOPS = { "roll", "roll_wheel", "skid", "wind", "freewheel", "chain" }
+local LOOPS = { "roll", "roll_wheel", "skid", "skid_dirt", "grind", "grind_ledge", "wind", "freewheel", "chain" }
 
 local function stopAll(state)
     for _, key in ipairs(LOOPS) do
         if state[key] then state[key]:Stop() end
     end
 end
+BMX.StopLoops = stopAll
 
 local function channel(ent, state, key)
     if not state[key] then
@@ -216,8 +216,11 @@ local function playing(patch) return patch and patch:IsPlaying() end
 -- a timer.Simple: this runs EVERY FRAME while a fade plays out, and it used to queue
 -- a fresh timer each time -- a dozen closures per jump per bike, all racing to stop
 -- the same patch. A loop that comes back mid-fade simply picks up again.
+local STOP_KEY = {}
+for _, key in ipairs(LOOPS) do STOP_KEY[key] = key .. "Stop" end
+
 local function drive(ent, state, key, vol, pitch, fadeIn, fadeOut)
-    local stopKey = key .. "Stop"
+    local stopKey = STOP_KEY[key]
     if vol and vol > 0.003 then
         local patch = channel(ent, state, key)
         if not playing(patch) then patch:PlayEx(0, pitch) end
@@ -235,6 +238,25 @@ local function drive(ent, state, key, vol, pitch, fadeIn, fadeOut)
         patch:Stop()
         state[stopKey] = nil
     end
+end
+
+BMX.DriveLoop = drive
+
+-- What a skid slides on: the ground under the rear wheel, looked at when the skid starts
+-- and four times a second while it lasts (one short trace; a bike drifting off the road
+-- onto the grass changes its note). Not taken from the wheel the drawing traces: a bike
+-- behind the view is heard and not drawn.
+local function skidKey(ent, state, cfg)
+    local now = CurTime()
+    if state.skidKey and now < state.skidLook then return state.skidKey end
+    state.skidLook = now + 0.25
+    local axle = ent:LocalToWorld(Vector(-cfg.Wheel.wheelbase * 0.5, 0, 0))
+    local tr = util.TraceLine({
+        start = axle, endpos = axle - ent:GetUp() * BMX.WheelReach(cfg.Wheel),
+        filter = { ent, ent:GetPod(), ent:GetDriver() }, mask = MASK_SOLID,
+    })
+    state.skidKey = BMX.SkidSoundKey(tr.MatType, tr.Entity)
+    return state.skidKey
 end
 
 -- SPEED IS SPEED. The tyres, the wind and a skid are pitched and levelled by how
@@ -271,10 +293,17 @@ local function update(ent, state, dt)
 
     ----------------------------------------------------------------------
     -- Skidding: on at once (a locked wheel is heard the instant it slides),
-    -- off quickly.
+    -- off quickly. On dirt, grass or sand it is another sound, and when the ground
+    -- changes under it the one fades as the other comes in.
     ----------------------------------------------------------------------
+    local sliding = grounded and ent:GetSkidding() and speed > 25
+    local skid = sliding and skidKey(ent, state, cfg) or nil
+    if not sliding then state.skidKey = nil end
     S = BMX.Sounds.skid
-    drive(ent, state, "skid", grounded and ent:GetSkidding() and speed > 25 and S.vol * vRide or nil,
+    drive(ent, state, "skid", skid == "skid" and S.vol * vRide or nil,
+        Lerp(frac, S.pitch[1], S.pitch[2]), 0.04, 0.08)
+    S = BMX.Sounds.skid_dirt
+    drive(ent, state, "skid_dirt", skid == "skid_dirt" and S.vol * vRide or nil,
         Lerp(frac, S.pitch[1], S.pitch[2]), 0.04, 0.08)
 
     ----------------------------------------------------------------------
@@ -377,8 +406,15 @@ hook.Add("Think", "BMX.Sound", function()
 
     for _, ent in ipairs(BMX.FrameVehicles()) do
         if ent.IsBMX then
-            live[ent] = live[ent] or {}
-            update(ent, live[ent], dt)
+            -- DORMANT: out of the server's sight, its speed and flags stale. It went on
+            -- rolling, where it was last seen, for as long as it stayed away. Forgotten
+            -- whole, so coming back it is a first look again: no stand, no gear heard.
+            if ent.IsDormant and ent:IsDormant() then
+                if live[ent] then stopAll(live[ent]) live[ent] = nil end
+            else
+                live[ent] = live[ent] or {}
+                update(ent, live[ent], dt)
+            end
         end
     end
 end)

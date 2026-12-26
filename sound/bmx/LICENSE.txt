@@ -8,11 +8,37 @@ engine_2t.wav                   a 50 cc two-stroke (the moped), loop
 motor.wav                       an electric hub motor's whine, loop
 roll_tyre.wav                   bicycle tyres on tarmac, loop
 roll_wheel.wav                  urethane wheels on concrete, loop
+freewheel.wav chain.wav         a freewheel at speed, a chain on its ring, loops
+shift1.wav shift2.wav           a gear change
+chainslap1.wav .. chainslap3.wav       the chain slapping the stay
+kickstand_down.wav kickstand_up.wav    a kickstand
+skid.wav skid_dirt.wav          a sliding tyre on tarmac and on dirt, loops
+land_soft1.wav .. land_soft3.wav       tyres landing, softly
+land_hard1.wav .. land_hard3.wav       and hard
+land_soft_dirt1.wav .. land_soft_dirt3.wav   the same on soft ground
+land_hard_dirt1.wav .. land_hard_dirt3.wav
+hop1.wav .. hop3.wav            a bunny hop
+crash1.wav .. crash3.wav        a bicycle going down
+crash_moto1.wav crash_moto2.wav        a motorbike
+crash_board1.wav crash_board2.wav      a skateboard left to flip over
+crash_skates1.wav crash_skates2.wav    a skater
+engine_start.wav engine_stop.wav       the dirt bike's engine
+engine2t_start.wav engine2t_stop.wav   the moped's
+board_pop1.wav .. board_pop3.wav       a skateboard's tail on the ground
+board_push1.wav .. board_push3.wav     a shoe scuffing along the ground
+land_wood1.wav .. land_wood3.wav       a wooden deck landing
+land_metal1.wav .. land_metal3.wav     an alloy deck landing
+land_skate1.wav .. land_skate3.wav     a pair of skate boots landing
+grind.wav                       steel sliding on steel, loop
+grind_ledge.wav                 sliding on a concrete ledge, loop
+trick_landed.wav                a wooden knock and a small struck bar: a trick landed
+combo_bank.wav                  three struck bars going up: a combo banked
+combo_lost.wav                  a slack bar sliding down over a thud: a combo lost
 
 These are not recordings and contain no sampled material. Each file is
 computed from first principles (the partials of a struck steel dome; a buzzing
 diaphragm through a horn's resonance; pressure pulses through an exhaust's
-resonances; shaped noise) by tools/sound/make_sounds.py in this repository,
+resonances; the ringing of struck wood, tubes and plastic; shaped noise) by tools/sound/make_sounds.py in this repository,
 which regenerates them byte for byte. The bell's partial frequencies, decay
 times and strike timing are numbers measured off a reference recording the
 owner chose; no audio from it is used. They are original work and are released

@@ -9,7 +9,7 @@
                                  data/bmx/parks/<map>/<name>.json
         bmx_park_load <name>     replace the park with that file
         bmx_park_preset <id>     build a preset where you are aiming (no id
-                                 lists them): street_plaza, vert_ramp, dirt_line
+                                 lists them): street_plaza, vert_ramp, dirt_line, city_spot
         bmx_park_clear           remove every piece
         bmx_park_list            the saved parks on this map
 
@@ -57,12 +57,12 @@ end
 --------------------------------------------------------------------------
 -- A piece, frozen, where it is told. Returns the entity, or nil and why.
 function P.Place(ply, shapeId, params, pos, ang)
-    if not P.Shapes[shapeId] then return nil, "no such piece: " .. tostring(shapeId) end
+    if not P.Shapes[shapeId] then return nil, BMX.L("no such piece: %s", tostring(shapeId)) end
     if P.Count() >= P.Max() then
-        return nil, string.format("the park is full (bmx_park_max %d)", P.Max())
+        return nil, BMX.L("the park is full (bmx_park_max %d)", P.Max())
     end
     local e = ents.Create("bmx_park_piece")
-    if not IsValid(e) then return nil, "could not create the piece" end
+    if not IsValid(e) then return nil, BMX.L("could not create the piece") end
     e.ParkShape = shapeId
     e.ParkParams = P.EncodeParams(shapeId, params)
     e:SetPos(pos)
@@ -84,7 +84,7 @@ hook.Add("PlayerSpawnSENT", "BMX.ParkCap", function(ply, class)
     if not P.IsPieceClass(class) then return end
     if P.Count() >= P.Max() then
         if IsValid(ply) then
-            ply:ChatPrint(string.format("[BMX] the park is full (bmx_park_max %d). Remove a piece first.", P.Max()))
+            BMX.Tell(ply, "the park is full (bmx_park_max %d). Remove a piece first.", P.Max())
         end
         return false
     end
@@ -338,7 +338,7 @@ concommand.Add("bmx_park_preset", function(ply, _, args)
     local placed, skipped = P.LoadPreset(ply, id, at, yaw)
     say(ply, string.format("[BMX] %s: %d pieces%s", P.Presets[id].label, placed,
         skipped > 0 and string.format(", %d left out (bmx_park_max %d)", skipped, P.Max()) or ""))
-end, nil, "BMX: build a preset park where you aim: street_plaza, vert_ramp, dirt_line (needs BMX - Build Parks)")
+end, nil, "BMX: build a preset park where you aim: street_plaza, vert_ramp, dirt_line, city_spot (needs BMX - Build Parks)")
 
 concommand.Add("bmx_park_clear", function(ply)
     if not allowed(ply) then return end

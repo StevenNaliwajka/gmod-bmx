@@ -241,7 +241,7 @@ function ENT:Use(activator)
     -- ON A RACK (G13): E lets it down; the next E gets on (sv_rack.lua).
     if self.BMXRack and BMX.Rack then
         local ok, why = BMX.Rack.Release(self, activator)
-        if not ok and why then activator:ChatPrint("[BMX] " .. why .. ".") end
+        if not ok and why then BMX.Tell(activator, "%s.", BMX.T(why)) end
         return
     end
     -- E ON AN OCCUPIED BIKE is a second rider boarding, at the rear: the pegs, or
@@ -261,7 +261,7 @@ function ENT:Use(activator)
     -- simulation, with a rider parented to the argument), and getting on one already
     -- held made exactly that -- with the holder free to fling the rider about.
     if self.IsPlayerHolding and self:IsPlayerHolding() then
-        activator:ChatPrint("[BMX] somebody is holding that bike.")
+        BMX.Tell(activator, "somebody is holding that bike.")
         return
     end
     -- A bike lying down is picked up first, where the player can see it
@@ -458,20 +458,32 @@ function ENT:OnLanded(tricks, front, rear)
     --
     -- An event, not a state, so it is a server-side one-shot rather than
     -- anything in cl_sound.lua: it happens once, at a moment only the server
-    -- knows. Soft or hard is chosen by how fast the bike was coming down, which
-    -- is the same number JudgeLanding is about to use to decide whether this
-    -- was a landing at all.
-    local phys = self:GetPhysicsObject()
-    local fall = IsValid(phys) and math.abs(math.min(phys:GetVelocity().z, 0)) or 0
+    -- knows. Soft or hard is chosen by how fast the bike was coming down before
+    -- its wheels touched (sv_physics.lua keeps it: the landing's soak has taken
+    -- most of it off already), into the ground it met: a landing ridden into the
+    -- slope of a ramp is a quiet one, and a third of the fall is heard at least.
+    -- A skateboard is slowed before it touches (sv_board.lua, transition), and says
+    -- what from.
+    local st = self.st
+    local v, n = st.airVel, st.groundNormal
+    if st.soakAt and CurTime() - st.soakAt < 0.25 then v = st.soakVel end
+    st.soakAt = nil
+    local fall = v and math.max(-v:Dot(n), -v.z * 0.35, 0) or 0
+
+    -- The first wheel down, asked of the wheels: `front` and `rear` of a board are a pair
+    -- each, summed up before this step moved them, and do not know they have landed.
+    local w
+    for _, wheel in ipairs(self.wheels) do
+        if wheel.onGround then w = wheel break end
+    end
+    BMX.Effects.Landing(self, w, fall)       -- the puff (sh_effects.lua)
 
     if fall > 40 and BMX.SoundsOn() then
-        local key = fall > 320 and "land_hard" or "land_soft"
         -- A deck lands as what it is made of: a skateboard's maple slaps, a
-        -- scooter's aluminium clanks. Tyres are the bikes' (BMX.LandSoundKey).
-        key = BMX.LandSoundKey and BMX.LandSoundKey(self:Bike(), key) or key
-        local L   = BMX.Sounds[key]
-        self:EmitSound(BMX.SoundFile(key), L.level, math.random(94, 106),
-            L.vol * math.Clamp(fall / 600, 0.25, 1))
+        -- scooter's aluminium clanks. Tyres are the bikes', and on soft ground they
+        -- land in it: what the wheel that touched is standing on (sv_wheel.lua).
+        local key, vol = BMX.LandingSound(self:Bike(), fall, w and BMX.SoftGround(w.groundMat, w.groundEnt))
+        self:EmitSound(BMX.SoundFile(key), BMX.Sounds[key].level, math.random(94, 106), vol)
         -- And a bike with a chain hears it slap the stay: the landing's rattle.
         if fall > 120 and BMX.HasChain and BMX.HasChain(self:Bike()) then
             local CS = BMX.Sounds.chainslap
@@ -681,8 +693,10 @@ function ENT:Crash(reason, severity)
         hurt()
     end)
 
-    local CS = BMX.Sounds.crash
-    if BMX.SoundsOn() then self:EmitSound(BMX.SoundFile("crash"), CS.level, 100, CS.vol) end
+    local key = BMX.CrashSoundKey(self:Bike())
+    local CS = BMX.Sounds[key]
+    if BMX.SoundsOn() then self:EmitSound(BMX.SoundFile(key), CS.level, 100, CS.vol) end
+    BMX.Effects.At(BMX.Effects.CRASH, self:GetPos(), { self, self:GetPod(), ply }, severity)
 end
 
 --------------------------------------------------------------------------

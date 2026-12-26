@@ -68,9 +68,9 @@ every vehicle together and named, each family as a still and as a turntable
 GIF with its names, the 14 paints, a drivetrain close-up, two ready-made parks
 and an orbit of one) and renders it (`tools/bike/showcase.py`). Last it makes
 the extras sheet (`extras_sheet.py`): the bike rack and the bike lock (a
-locked BMX's chain and padlock) rendered from their own drawing code, beside
-the filmer camera and rental machine, which are base-game models and so are
-shown by their spawn-menu pictures. Copy the shots
+locked BMX's U-lock) rendered from their own drawing code, beside
+the filmer camera (a base-game model, shown by its spawn-menu picture) and the
+pictures of what the rental kiosk rents. Copy the shots
 the page should show into `workshop/gallery/` under a numbered name. Re-run it
 when a model changes, so the pictures stay true to the game.
 

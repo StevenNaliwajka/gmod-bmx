@@ -111,7 +111,7 @@ concommand.Add("bmx_filmer_view", function()
     local cam = BMX.FilmerNearest(ply:GetPos(), BMX.Filmers())
     if not cam then
         chat.AddText(Color(255, 214, 90), "[BMX] ",
-            Color(255, 255, 255), "no filmer camera in this map (an admin can place one: Q menu > BMX)")
+            Color(255, 255, 255), BMX.L("no filmer camera in this map (an admin can place one: Q menu > BMX)"))
         return
     end
     viewing, track, lastSubject = cam, {}, nil
@@ -119,6 +119,7 @@ end)
 
 hook.Add("CalcView", "BMX.FilmerView", function(ply, origin, angles, fov)
     if not IsValid(viewing) then return end
+    BMX.CameraRan()      -- this frame is BMX's own, not another addon's (cl_view.lua)
     local pos = viewing:GetPos() + Vector(0, 0, 6)
     local subject = BMX.FilmerNearestRider(pos, viewing.FollowRange or 3500)
     local at
@@ -135,6 +136,6 @@ end)
 
 hook.Add("HUDPaint", "BMX.FilmerTag", function()
     if not IsValid(viewing) then return end
-    draw.SimpleText("FILMER CAM", "BMX.Small", 28, 24, Color(238, 105, 85),
+    draw.SimpleText(BMX.L("FILMER CAM"), "BMX.Small", 28, 24, Color(238, 105, 85),
         TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
 end)

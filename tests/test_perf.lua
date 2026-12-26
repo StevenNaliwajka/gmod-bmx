@@ -80,6 +80,61 @@ T.test("perf: grinding follows the rail for ~25 traces a substep", function()
 end)
 
 --------------------------------------------------------------------------
+-- What a vehicle costs the SERVER in Lua, by riding state. The GPU gate times it, but a
+-- slow box fails that too (the evening run of 2026-12-22 had the idle server twice as dear,
+-- and three vehicles over their ceilings on the same code that held them all that morning).
+-- Instructions do not depend on the box: the same code gives the same count.
+--------------------------------------------------------------------------
+-- Thousands of Lua instructions a simulated second.
+local function cost(sv, secs)
+    if rawget(_G, "jit") then jit.off() jit.flush() end      -- (compiled code is not counted)
+    local k = 0
+    debug.sethook(function() k = k + 1 end, "", 1000)
+    sv:run(secs)
+    debug.sethook()
+    if rawget(_G, "jit") then jit.on() end
+    return k / secs
+end
+
+T.test("perf: what a second of riding costs the server in Lua, for each kind of vehicle", function()
+    -- (measured 2026-12-24 on Lua 5.1, thousands a second; the budget is half as much again)
+    local BUDGET = {
+        -- id, aboard and still, riding, in the air
+        { "stock", 2380, 2605, 2123 },
+        { "city", 3705, 3658, 2256 },
+        { "mini", 2621, 2659, 2166 },
+        { "unicycle", 1053, 1634, 1270 },
+        { "dirtbike", 3654, 3711, 2186 },
+        { "trail", 3552, 3535, 2203 },
+        { "tandem", 3624, 3725, 2110 },
+        { "scooter", 2603, 2620, 2160 },
+        { "skateboard", 2895, 3271, 2420 },
+    }
+    for _, row in ipairs(BUDGET) do
+        local id, parked, riding, air = row[1], row[2], row[3], row[4]
+        local sv = F.server()
+        local E = sv.env
+        local bike = F.bike(sv, E.BMX.ClassFor(id))
+        F.scripted(sv, bike)
+        sv:run(0.5)
+        F.input(bike, {})
+        local p = cost(sv, 1)
+        F.input(bike, { throttle = 1 })
+        sv:run(1)
+        local r = cost(sv, 1)
+        F.place(bike, E.Vector(0, 0, 400), E.Angle(0, 0, 0))
+        bike:GetPhysicsObject():SetVelocity(E.Vector(250, 0, 0))
+        bike.st.grounded = false
+        local a = cost(sv, 0.3)
+        if os.getenv("BMX_COST") then print(string.format("    { %q, %d, %d, %d },", id, p, r, a)) end
+        T.between(p, 1, parked * 1.5, id .. ", rider aboard and still")
+        T.between(r, 1, riding * 1.5, id .. ", riding")
+        T.between(a, 1, air * 1.5, id .. ", in the air")
+        T.eq(#sv.errors, 0, id .. ": no errors: " .. table.concat(sv.errors, " | "))
+    end
+end)
+
+--------------------------------------------------------------------------
 -- The CLIENT: what one bike costs to draw, by distance (cl_init.lua LOD).
 --------------------------------------------------------------------------
 local function drawAt(dist, lodScale)

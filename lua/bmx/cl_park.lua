@@ -10,7 +10,9 @@
     NO LIGHTING, NO TEXTURE. The material is UnlitGeneric on a white
     texture with vertex colours, as the city's is, and the shade is baked
     into the vertices from the face's normal (a fixed sun), so a ramp still
-    reads as a ramp. Coping and rails are lighter, dirt is brown.
+    reads as a ramp. Coping and rails are lighter, dirt is brown. What the
+    pieces are built of (ply, screws, frames, joints) is a second mesh over
+    this one: cl_park_detail.lua.
 ----------------------------------------------------------------------------]]
 
 BMX = BMX or {}
@@ -34,12 +36,13 @@ end
 
 local function clamp255(x) return math.Clamp(math.floor(x + 0.5), 0, 255) end
 
--- The triangles of a build, shaded: { pos, r, g, b } per vertex.
+-- The triangles of a build, shaded: { pos, r, g, b } per vertex. A face may say its
+-- normal (`n`, unit); otherwise it is its first three corners'.
 function P.Triangles(b)
     local tris = {}
     for _, f in ipairs(b.faces) do
         local pts = f.pts
-        local n = (pts[2] - pts[1]):Cross(pts[3] - pts[1])
+        local n = f.n or (pts[2] - pts[1]):Cross(pts[3] - pts[1])
         local len = n:Length()
         local shade = 1
         if len > 1e-6 then
@@ -57,13 +60,8 @@ function P.Triangles(b)
     return tris
 end
 
-function P.MeshFor(shapeId, params)
-    local b = P.Build(shapeId, params)
-    if not b then return nil end
-    local key = shapeId .. "|" .. P.EncodeParams(shapeId, params)
-    local m = P._meshes[key]
-    if m then return m end
-    local tris = P.Triangles(b)
+-- Those triangles as a mesh.
+function P.MakeMesh(tris)
     local im = Mesh(material())
     mesh.Begin(im, MATERIAL_TRIANGLES, #tris / 3)
     for _, v in ipairs(tris) do
@@ -72,25 +70,50 @@ function P.MeshFor(shapeId, params)
         mesh.AdvanceVertex()
     end
     mesh.End()
-    P._meshes[key] = im
     return im
+end
+
+function P.MeshFor(shapeId, params)
+    local b = P.Build(shapeId, params)
+    if not b then return nil end
+    local key = shapeId .. "|" .. P.EncodeParams(shapeId, params)
+    local m = P._meshes[key]
+    if m then return m end
+    m = P.MakeMesh(P.Triangles(b))
+    P._meshes[key] = m
+    return m
 end
 
 function P.FreeMeshes()
     for _, m in pairs(P._meshes) do if m.Destroy then m:Destroy() end end
     P._meshes = {}
+    if P.Detail then P.Detail.Free() end
 end
 
+-- One matrix for every piece, and each piece's mesh key kept on it (worked out again
+-- when its shape or parameters change): a draw makes no tables and no strings.
+local at
 function P.Draw(ent)
-    if ent:GetShape() == "" then return end
-    local m = P.MeshFor(ent:GetShape(), ent:GetParams())
+    local shape, params = ent:GetShape(), ent:GetParams()
+    if shape == "" then return end
+    local key = ent.bmxParkKey
+    if not key or ent.bmxParkShape ~= shape or ent.bmxParkParams ~= params then
+        if not P.Shapes[shape] then return end
+        key = shape .. "|" .. P.EncodeParams(shape, params)
+        ent.bmxParkKey, ent.bmxParkShape, ent.bmxParkParams = key, shape, params
+    end
+    local m = P._meshes[key] or P.MeshFor(shape, params)
     if not m then return end
-    local mat = Matrix()
-    mat:SetTranslation(ent:GetPos())
-    mat:SetAngles(ent:GetAngles())
+    local pos = ent:GetPos()
+    at = at or Matrix()
+    at:SetTranslation(pos)
+    at:SetAngles(ent:GetAngles())
+    local D = P.Detail
+    local detail = D and D.Shows(pos) and D.For(key, shape, params)
     render.SetMaterial(material())
-    cam.PushModelMatrix(mat)
+    cam.PushModelMatrix(at)
     m:Draw()
+    if detail then detail:Draw() end
     cam.PopModelMatrix()
 end
 
@@ -98,8 +121,9 @@ end
 hook.Add("PreCleanupMap", "BMXPark", function() P.FreeMeshes() end)
 
 -- The tool's ghost: the footprint box where the next piece would go.
+local GHOST = Color(120, 220, 255)
 hook.Add("PostDrawTranslucentRenderables", "BMXPark", function()
     local g = P.Ghost
     if not g or CurTime() - g.t > 0.25 then return end
-    render.DrawWireframeBox(g.pos, g.ang, g.mins, g.maxs, Color(120, 220, 255), true)
+    render.DrawWireframeBox(g.pos, g.ang, g.mins, g.maxs, GHOST, true)
 end)

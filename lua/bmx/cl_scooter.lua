@@ -370,8 +370,8 @@ BMX.DrawVehicle.scooter = function(ent, kit)
         fPos, rPos = ent:LocalToWorld(Vector(half, 0, sag)), ent:LocalToWorld(Vector(-half, 0, sag))
         fHit = ent:GetGrounded(); rHit = fHit
     else
-        fPos, fHit = kit.axlePos(ent, Vector(half, 0, lift))
-        rPos, rHit = kit.axlePos(ent, Vector(-half, 0, lift))
+        fPos, fHit = kit.axlePos(ent, Vector(half, 0, lift), nil, 1)
+        rPos, rHit = kit.axlePos(ent, Vector(-half, 0, lift), nil, 2)
     end
     local fallen = abs((BMX.Attitude(ent, vector_up))) > C.Stand.maxRoll
     local fSpin = ent:WheelSpin("front", fHit, fallen, dt)
@@ -382,6 +382,7 @@ BMX.DrawVehicle.scooter = function(ent, kit)
         local p = ent:LocalToWorld(v + lift0)
         return bodyRoll ~= 0 and rotAbout(p, bodyC, fwd, bodyRoll) or p
     end
+    ent.bmxLockMap = P              -- (a lock is round the deck's neck: cl_lock.lua)
     if bodyRoll ~= 0 then
         fPos, rPos = rotAbout(fPos, bodyC, fwd, bodyRoll), rotAbout(rPos, bodyC, fwd, bodyRoll)
     end

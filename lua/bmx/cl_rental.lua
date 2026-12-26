@@ -22,8 +22,8 @@ function R.OpenWindow(machine)
         draw.RoundedBox(6, 0, 0, w, h, COL.bg)
         surface.SetDrawColor(COL.accent)
         surface.DrawRect(0, 0, w, 3)
-        draw.SimpleText("BIKE RENTAL", "BMX.MenuTitle", 14, 12, COL.text)
-        draw.SimpleText("free -- pick one and you're on it", "BMX.MenuInfo", 166, 18, COL.dim)
+        draw.SimpleText(BMX.L("BIKE RENTAL"), "BMX.MenuTitle", 14, 12, COL.text)
+        draw.SimpleText(BMX.L("free -- pick one and you're on it"), "BMX.MenuInfo", 166, 18, COL.dim)
     end
 
     local function pick(id)
@@ -38,7 +38,7 @@ function R.OpenWindow(machine)
     sheet:DockMargin(0, 18, 0, 0)
     sheet.Paint = nil
     for _, sec in ipairs(R.Catalog()) do
-        sheet:AddSheet(sec.title, M.VehicleTab(sheet, sec, f, pick))
+        sheet:AddSheet(BMX.L(sec.title), M.VehicleTab(sheet, sec, f, pick))
     end
 end
 

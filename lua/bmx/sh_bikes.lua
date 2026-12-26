@@ -79,9 +79,9 @@ local function registerDuplicator(class)
         end
 
         -- A LOCK IS NOT COPIED. Its owner (BMXLock) is not in the copy, but the
-        -- networked padlock and the weld to the world are, so the copy was a bike
+        -- networked lock and the weld to the world are, so the copy was a bike
         -- welded down that nobody could unlock. It comes up unlocked and free. The
-        -- padlock is taken out of the COPY: the duplicator puts the networked vars
+        -- lock is taken out of the COPY: the duplicator puts the networked vars
         -- back once more after this function returns.
         local locked = data.DT and data.DT.Locked
         if data.DT then data.DT.Locked = false end
@@ -121,8 +121,8 @@ end
 -- there was no "BMX vehicles" button, and the "Cleaned up" notice is looked up there.
 if cleanup and cleanup.Register then cleanup.Register("bmx") end
 if CLIENT and language and language.Add then
-    language.Add("Cleanup_bmx", "BMX vehicles")
-    language.Add("Cleaned_bmx", "Cleaned up BMX vehicles")
+    BMX.LangPhrase("Cleanup_bmx", "BMX vehicles")
+    BMX.LangPhrase("Cleaned_bmx", "Cleaned up BMX vehicles")
 end
 
 -- Forward declaration. RegisterBike is defined above the body of this and calls
@@ -860,6 +860,17 @@ BMX.RegisterBike("tandem", {
 --                               raised for the travel: a 4 m drop is a Tuesday
 --   Balance leanKp 300, fadeInHigh 90   the lean answered a little faster and whole by
 --                               90 u/s, as the road bike's is: stable at speed is the brief
+--   Pitch.torque 1,730,000      the rider's yank back by the city bike's rule, above: the
+--                               weight times its reach ahead of the rear axle, 118 * 600 *
+--                               21 = 1.49M, with the BMX's sixth to spare. With the BMX's own
+--                               1,050,000 none of the downhill bikes lifted its front wheel
+--                               once rolling, power on and weight back (found when the wheelie
+--                               case was first run on them, on the offline plant, 2026-12-25).
+--                               With this they hold 23 to 25 degrees, as a BMX (22) and the
+--                               city bike (26) do. It acts only while the rider leans back or
+--                               forward: a climb, a landing and a hop with neither are the same
+--                               to the unit. The other three below are the same sum: 112 at
+--                               20.5, 122 at 22, 126 at 21.5
 BMX.RegisterBike("dh", {
     look        = "dh",            -- its model (docs/MODELS.md)
     printName   = "Downhill Bike",
@@ -873,6 +884,7 @@ BMX.RegisterBike("dh", {
         Hop     = { popSpeed = 160 },
         Crash   = { soakSpeed = 380, maxImpactSpeed = 520 },
         Balance = { leanKp = 300, fadeInHigh = 90 },
+        Pitch   = { torque = 1730000 },
     },
 })
 
@@ -886,8 +898,11 @@ BMX.RegisterBike("dh", {
 --
 -- THE TWIN-LINK: two short links that turn opposite ways carry the rear triangle,
 -- and the shock lies low along the down tube.
---   Wheel spring 7000, damper 780   the plush one: the softest spring of the four (sag
---                               4.8). Critical for 7000 is 2*sqrt(7000*19.8) = 745
+--   Wheel spring 7000, damper 1000   the plush one: the softest spring of the four (sag
+--                               4.8). Critical for 7000 is 2*sqrt(7000*19.8) = 745, and it
+--                               is a third over: with 780 it ran out of travel on a 0.75 m
+--                               drop, one landing in three (98%; measured on a real server
+--                               2026-12-25, ten drops across a tick; with 1000, 89% at most)
 --   restLength 14, bumpStop 120000   two units less travel than the others: short links
 --                               reach a dead point (the drawing stops at it, cl_geo_mtb.lua
 --                               linkRange), and 14 keeps all but the last of the stroke
@@ -914,9 +929,10 @@ BMX.RegisterBike("dh", {
 --   Balance leanKp 280, fadeInHigh 80   slower to lean in, whole sooner: it wants to go straight
 --
 -- THE HIGH PIVOT: one pivot well above the chainring, an idler on it for the chain.
---   restLength 17, spring 7600, damper 960   the axle moves BACK as it rises, so a square
+--   restLength 17, spring 7600, damper 1080   the axle moves BACK as it rises, so a square
 --                               hit is met going its way: the most travel of the four, a
---                               soft spring (sag 5.0) and a heavy damper to soak it
+--                               soft spring (sag 5.0) and the heaviest damper to soak it
+--                               (960 was at 93% on the drop the twin-link's note tells of)
 --   Crash soakSpeed 420, maxImpactSpeed 580   the hardest landings it rides away from
 --   mass 126                    the idler, its bearings and a bigger frame: the heaviest
 --   rollingResistance 0.018, crankTorque 350000   the idler drags the chain: it pedals worst
@@ -928,12 +944,13 @@ BMX.RegisterBike("twinlink", {
     colorIndex  = 4,
     physics = {
         Chassis = { mass = 112, seatOffset = Vector(-12.1, 0, 20.75) },    -- x 45/39
-        Wheel   = { radius = 13.5, wheelbase = 45, restLength = 14, spring = 7000, damper = 780,
+        Wheel   = { radius = 13.5, wheelbase = 45, restLength = 14, spring = 7000, damper = 1000,
                     bumpStop = 120000, stepMax = 6.5, grip = 1.7, rollingResistance = 0.016 },
         Drive   = { gearRatio = 2.2, crankTorque = 410000, maxCadence = 11, dragArea = 0.0062 },
         Hop     = { popSpeed = 175 },
         Crash   = { soakSpeed = 380, maxImpactSpeed = 520 },
         Balance = { leanKp = 320, fadeInHigh = 90 },
+        Pitch   = { torque = 1600000 },
     },
 })
 
@@ -950,6 +967,7 @@ BMX.RegisterBike("fourbar", {
         Hop     = { popSpeed = 155 },
         Crash   = { soakSpeed = 380, maxImpactSpeed = 520 },
         Balance = { leanKp = 280, fadeInHigh = 80 },
+        Pitch   = { torque = 1870000 },
     },
 })
 
@@ -960,12 +978,77 @@ BMX.RegisterBike("highpivot", {
     colorIndex  = 2,
     physics = {
         Chassis = { mass = 126, seatOffset = Vector(-12.65, 0, 21.7) },    -- x 47/39
-        Wheel   = { radius = 13.5, wheelbase = 47, restLength = 17, spring = 7600, damper = 960,
+        Wheel   = { radius = 13.5, wheelbase = 47, restLength = 17, spring = 7600, damper = 1080,
                     bumpStop = 90000, stepMax = 6.5, grip = 1.75, rollingResistance = 0.018 },
         Drive   = { gearRatio = 2.2, crankTorque = 350000, maxCadence = 11, dragArea = 0.0064 },
         Hop     = { popSpeed = 150 },
         Crash   = { soakSpeed = 420, maxImpactSpeed = 580 },
         Balance = { leanKp = 300, fadeInHigh = 90 },
+        Pitch   = { torque = 1890000 },
+    },
+})
+
+--------------------------------------------------------------------------
+-- THE TRAIL BIKE: a hardtail, the mountain bike that is not a downhill one. It goes UP
+-- the hill, hops, and corners on dirt; what it gives up is the landing at the bottom.
+-- No new code in how it rides: every number is one of the bikes above, moved.
+--
+--   Wheel radius 14.5           29-inch wheels, the four-bar's; stepMax 6.5 is under half
+--                               of that, the tallest step a wheel rolls onto (7.25)
+--   wheelbase 46                the Downhill Bike's: a long front end, and short stays that
+--                               take back what the long fork adds. The seat is x 46/39
+--   restLength 12.5             the rule of the cruiser and the road bike: the wheel boxes'
+--                               floor -(radius - restLength) back at the stock -2, under
+--                               the chainring by no more than a BMX's (what a crank grind
+--                               is held by). That is a fork's worth of travel, 3.5 short
+--                               of the Downhill Bike's 16
+--   spring 8600, damper 560     the stock spring: legs and one fork, not a shock. The sag
+--                               is 92 * 600 * 0.5 / 8600 = 3.2, under stepMax and a quarter
+--                               of the travel; the damper is a tenth over the stock 500
+--                               for a fork that has one
+--   mass 92                     a rider and a 13 kg bike: 6 over the BMX's 86 (steel, but
+--                               tiny), under the cruiser's 94, and 26 under the Downhill
+--                               Bike's 118, which is most of why it climbs and hops better
+--   grip 1.6, rolling 0.012     knobblies, lighter and harder than the downhill ones (1.7,
+--                               0.016): between them and the BMX's 1.35 for grip, and the
+--                               BMX's own loss to roll
+--   gears                       the road bike's eight moved down one: its lowest seven with
+--                               0.95 under them, and not its 3.5. 0.95 is a 32 ring on a 34
+--                               cog, and the drawn cassette is these eight (cl_geo_mtb.lua).
+--                               The steps are the road bike's, so neighbouring gears still
+--                               overlap (BMX.Gears.Covers); the legs' ceiling in the top one
+--                               is 12.6 * 3.15 * 14.5 = 576 u/s, which air stops it short of
+--   crankTorque 310000          the road bike's: the same legs, and the gears do the rest.
+--                               In the bottom gear 310000 / (0.95 * 14.5) = 22,500 at the
+--                               wheel against a weight of 92 * 600 = 55,200 is 0.41 of it:
+--                               the road bike's bottom gear pushes 0.40 of its own
+--   dragArea 0.0054             bars as wide as the Downhill Bike's (0.0062) but a rider
+--                               leant to them, a little under the BMX's 0.0056
+--   Hop.popSpeed 205            "light enough to hop": over the twin-link's 175 and the road
+--                               bike's 190, under the BMX's 225, which is made for it
+--   Crash soakSpeed 300, maxImpactSpeed 465   a fork takes some of a landing: a quarter and
+--                               two fifths of the way from the BMX's 250 / 430 to the
+--                               Downhill Bike's 380 / 520
+--   Balance leanKp 300, fadeInHigh 95   the Downhill Bike's quicker lean, whole by the road
+--                               bike's 95 u/s
+--   Pitch.torque 1,350,000      the same sum as theirs: 92 * 600 * 21 = 1.16M and a sixth. On
+--                               the BMX's figure the pedalling just about made up the rest
+BMX.RegisterBike("trail", {
+    look        = "trail",         -- its model (docs/MODELS.md)
+    printName   = "Trail Bike",
+    description = "Hardtail mountain bike for the way up as well as the way down: 29-inch wheels, a suspension fork and eight gears ([ ] or the mouse wheel). Lighter than the downhill bikes, so it climbs and hops far better, but it cannot take their landings.",
+    colorIndex  = 5,            -- green
+    gears       = { ratios = { 0.95, 1.2, 1.5, 1.8, 2.15, 2.5, 2.85, 3.15 }, start = 4 },
+    input       = "road",
+    physics = {
+        Chassis = { mass = 92, seatOffset = Vector(-12.4, 0, 21.2) },      -- x 46/39
+        Wheel   = { radius = 14.5, wheelbase = 46, restLength = 12.5, damper = 560,
+                    stepMax = 6.5, grip = 1.6 },
+        Drive   = { crankTorque = 310000, dragArea = 0.0054 },
+        Hop     = { popSpeed = 205 },
+        Crash   = { soakSpeed = 300, maxImpactSpeed = 465 },
+        Balance = { leanKp = 300, fadeInHigh = 95 },
+        Pitch   = { torque = 1350000 },
     },
 })
 

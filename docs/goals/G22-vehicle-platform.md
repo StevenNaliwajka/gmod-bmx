@@ -1,5 +1,9 @@
 # G22 -- The vehicle platform: one core, many vehicles
 
+> **Shipped in 1.2.0** (Workshop, 2026-10-08) and in every version since; its headless cases run
+> green in CI on each push. The notes below are from the day it was built: "not merged", "not run"
+> and "nobody has seen it" were true then. What changed later is in `CHANGELOG.md`.
+
 **Competitor:** a bicycle SENT whose ride is the player model's animation
 rotated about the pedals. Their author's own words on why the skateboard
 stopped: "significantly harder to animate [...] anything I try with

@@ -923,6 +923,7 @@ T.test("a grind throws sparks off the contact and scrapes, and both stop with it
     local s = scene()
     local E = s.cl.env
     s.cl.particles, s.cl.patches = {}, {}
+    s.world.groundMat = E.MAT_METAL         -- steel under it: the scrape is the metal one
     s.cb:SetGrind(1)
     -- A second at a standstill: the slowest the sparks ever come.
     for _ = 1, 20 do
@@ -1262,6 +1263,100 @@ T.test("camera: another addon's camera that takes a ride's frames is stepped asi
     local n = 0
     for _, id in ipairs(E.BMX.CameraSteppedAside) do if id == "AAA.ThirdPerson" then n = n + 1 end end
     T.eq(n, 1, "a camera stepped aside twice is listed once")
+end)
+
+-- Both views of BMX's own that can answer before the chase camera, in every order the hash
+-- walk can ask them in: ten frames of a replay, and of a filmer camera, watched from the
+-- saddle are BMX's frames. They were counted as another addon's: a chat line, and the
+-- installed camera addon wrapped, for nothing.
+T.test("camera: a replay or a filmer view is BMX's own camera in every hook order, nobody is blamed", function()
+    local orders = {
+        { "BMX.ChaseCam", "BMX.FilmerView", "BMX.ReplayView", "ZZZ.ThirdPerson" },
+        { "BMX.FilmerView", "BMX.ReplayView", "BMX.ChaseCam", "ZZZ.ThirdPerson" },
+        { "BMX.ReplayView", "BMX.FilmerView", "BMX.ChaseCam", "ZZZ.ThirdPerson" },
+    }
+    for _, which in ipairs({ "replay", "filmer" }) do
+        for n, order in ipairs(orders) do
+            local s = scene()
+            local E = s.cl.env
+            local label = which .. ", order " .. n
+            local frame, said = 0, 0
+            E.FrameNumber = function() return frame end
+            E.chat = { AddText = function() said = said + 1 end }
+            local theirs = function() return nil end
+            E.hook.Add("CalcView", "ZZZ.ThirdPerson", theirs)
+            s.cl.hookOrder.CalcView = order
+            if which == "replay" then
+                local R = E.BMX.Replay
+                for i = 0, 100 do s.world.time = 50 + i / 33; R.Record(s.world.time) end
+                s.cl:command("bmx_replay", s.me)
+                T.ok(E.BMX.ReplayActive(), label .. ": playing")
+            else
+                local cam = s.cl:clientEntity("bmx_filmer_cam")
+                cam:SetPos(s.cb:GetPos() + E.Vector(300, 0, 80))
+                E.BMX.Filmers = function() return { cam } end
+                s.cl:command("bmx_filmer_view", s.me)
+                T.ok(E.BMX.FilmerViewing(), label .. ": viewing")
+            end
+            said = 0
+            for _ = 1, 10 do
+                frame = frame + 1
+                local v = E.hook.Run("CalcView", s.me, E.Vector(), E.Angle(10, 0, 0), 90)
+                T.ok(v and v.origin, label .. ": BMX's view has the frame")
+                E.hook.Run("PostRender")
+            end
+            T.eq(said, 0, label .. ": no chat line")
+            T.eq(#E.BMX.CameraSteppedAside, 0, label .. ": nothing stepped aside")
+            T.ok(E.hook.GetTable().CalcView["ZZZ.ThirdPerson"] == theirs, label .. ": the other addon's hook is as it was")
+        end
+    end
+end)
+
+-- hook.Add takes an entity or a panel as the id, and the game then calls the hook with that
+-- object first and the player second. The wrapper took the object for the player: it never
+-- stepped aside, and dropped into the other addon's own function on every frame.
+T.test("camera: a camera hook added with an entity as its id steps aside, and runs off the bike as before", function()
+    local s = scene()
+    local E = s.cl.env
+    local frame, said = 0, 0
+    E.FrameNumber = function() return frame end
+    E.chat = { AddText = function() said = said + 1 end }
+    local theirs = E.Vector(1, 2, 3)
+    local camEnt = s.cl.makeEntity("prop_physics")
+    local calls = 0
+    local function handler(self, ply, origin, angles, fov)
+        calls = calls + 1
+        T.ok(self == camEnt, "the object comes first")
+        T.ok(ply == s.me, "then the player")
+        T.eq(fov, 90, "and the rest in their places")
+        return { origin = theirs }
+    end
+    E.hook.Add("CalcView", camEnt, handler)
+    s.cl.hookOrder.CalcView = { camEnt }
+    local function frameOnce()
+        frame = frame + 1
+        local v = E.hook.Run("CalcView", s.me, E.Vector(), E.Angle(10, 0, 0), 90)
+        E.hook.Run("PostRender")
+        return v
+    end
+    for _ = 1, 3 do T.ok(frameOnce().origin == theirs, "it takes the ride's frames at first") end
+    T.eq(said, 1, "one line in chat")
+    calls = 0
+    for _ = 1, 10 do T.ok(frameOnce().origin ~= theirs, "then BMX's camera has them") end
+    T.eq(calls, 0, "the other camera is not asked on the bike")
+    s.me._vehicle = nil
+    T.ok(frameOnce().origin == theirs, "off the bike it answers as before")
+    T.eq(calls, 1, "called once")
+    T.eq(#s.cl.errors, 0, "no error")
+    -- its object goes: the hook goes with it, whoever calls it
+    local w = E.hook.GetTable().CalcView[camEnt]
+    camEnt:Remove()
+    T.eq(w(camEnt, s.me, E.Vector(), E.Angle(), 90), nil, "a hook whose object is gone answers nothing")
+    T.eq(E.hook.GetTable().CalcView[camEnt], nil, "and is dropped")
+    -- one that died before the take-over is passed over
+    E.hook.GetTable().CalcView[camEnt] = handler
+    T.eq(#E.BMX.CameraTakeOver(), 0, "a dead object's hook is not wrapped")
+    T.eq(#s.cl.errors, 0, "and still no error")
 end)
 
 --------------------------------------------------------------------------

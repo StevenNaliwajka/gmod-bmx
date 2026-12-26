@@ -313,6 +313,36 @@ T.test("contacts: the stand-in drawing puts the feet on ITS pedals, or on the mo
     end
 end)
 
+-- The hands too: on a slow PC the model finishes mid-ride, and every unit between the two
+-- drawings' grips is a hand sliding along after its bar.
+T.test("contacts: the stand-in's grips are where the model's are, straight and steered", function()
+    local n = 0
+    for _, id in ipairs(ids()) do
+        local s = scene(id)
+        model(s)
+        for _, steer in ipairs({ 0, 0.3 }) do
+            s.cb:SetSteer(steer)
+            draw(s)
+            local m = s.cb.ikTargets
+            setModel(false)
+            draw(s)
+            local q = s.cb.ikTargets
+            setModel(true)
+            if m.rHandA and q.rHandA and not s.def.drawer then
+                n = n + 1
+                for _, h in ipairs({ "rHand", "lHand" }) do
+                    -- (the held point a fist closes on: the middle of the grip)
+                    local held = (q[h .. "A"] + q[h .. "B"]) * 0.5
+                    local want = (m[h .. "A"] + m[h .. "B"]) * 0.5
+                    T.between((held - want):Length(), 0, steer == 0 and 3.5 or 4, string.format("%s %s, steer %.1f", id, h, steer))
+                end
+            end
+        end
+        s.cb:SetSteer(0)
+    end
+    T.ok(n >= 26, "bikes checked: " .. n)
+end)
+
 --------------------------------------------------------------------------
 -- THE MOPED: feet at rest on level cranks once the engine runs
 --------------------------------------------------------------------------

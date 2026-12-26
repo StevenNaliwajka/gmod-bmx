@@ -94,3 +94,75 @@ T.test("spawn icons: a hidden vehicle (the test cart) is not in the menu at all"
     T.ok(class, "the test cart is registered")
     T.ok(not list[class], class .. " must not be spawnable from the menu")
 end)
+
+-- Pictures still to shoot in game (tools/icons/pending.txt). Being on the list does not
+-- excuse an entry from having a picture (above); a class that is no longer an entry must
+-- come off it, or the upload scripts would refuse for ever.
+T.test("spawn icons: every picture still to shoot belongs to an entry", function()
+    local list, unknown = entries(), {}
+    for line in io.lines(gmod.ROOT .. "/tools/icons/pending.txt") do
+        local class = line:match("^%s*([%w_]+)%s*$")
+        if class and not list[class] then unknown[#unknown + 1] = class end
+    end
+    T.eq(#unknown, 0, "in tools/icons/pending.txt but not in the menu: " .. table.concat(unknown, ", "))
+end)
+
+-- Two entries with one picture tell the player nothing. The Skateboard weapon is shot as
+-- the skateboard it puts down, on purpose.
+T.test("spawn icons: no two entries share a picture", function()
+    local seen, same = {}, {}
+    local SAME_ON_PURPOSE = { weapon_bmx_board = "bmx_skateboard" }
+    for class in pairs(entries()) do
+        local fh = io.open(DIR .. class .. ".png", "rb")
+        if fh then
+            local data = fh:read("*a")
+            fh:close()
+            local other = seen[data]
+            if other and SAME_ON_PURPOSE[class] ~= other and SAME_ON_PURPOSE[other] ~= class then
+                same[#same + 1] = class .. " = " .. other
+            end
+            seen[data] = class
+        end
+    end
+    T.eq(#same, 0, "the same picture twice: " .. table.concat(same, ", "))
+end)
+
+-- The weapon selector is a pick list as well: a weapon with no picture of its own is a
+-- stock icon there (cl_weapons.lua).
+T.test("weapon selector: every BMX weapon draws its own picture, whole, inside its box", function()
+    local _, sv = entries()
+    local cl = F.client(sv.world)
+    local n = 0
+    for class, t in pairs(sv.sweps) do
+        if t.Spawnable then
+            n = n + 1
+            local S = cl.sweps[class]
+            T.ok(S and S.DrawWeaponSelection, class .. " has no picture in the weapon selector (cl_weapons.lua)")
+            local told
+            local w = setmetatable({ PrintWeaponInfo = function() told = true end }, { __index = S })
+            for _, box in ipairs({ { 252, 180 }, { 120, 200 }, { 400, 90 } }) do
+                cl.pictures = {}
+                w:DrawWeaponSelection(100, 50, box[1], box[2], 200)
+                local p = cl.pictures[1]
+                T.eq(#cl.pictures, 1, class .. ": one picture")
+                T.eq(p.mat, "entities/" .. class .. ".png", class .. ": its own")
+                T.ok(pngSize(gmod.ROOT .. "/materials/" .. p.mat), p.mat .. " is there")
+                T.eq(p.w, p.h, class .. ": square")
+                T.ok(p.x >= 100 and p.x + p.w <= 100 + box[1] and p.y >= 50 and p.y + p.h <= 50 + box[2] * 0.8,
+                    class .. ": inside the box, clear of the name under it")
+            end
+            T.ok(told, class .. ": the box with its instructions is still drawn")
+        end
+    end
+    T.ok(n >= 3, "found " .. n .. " weapons")
+end)
+
+T.test("weapon selector: opening it reads no file", function()
+    local _, sv = entries()
+    local cl = F.client(sv.world)
+    local read = 0
+    local material = cl.env.Material
+    cl.env.Material = function(...) read = read + 1 return material(...) end
+    for _, S in pairs(cl.sweps) do if S.DrawWeaponSelection then S.DrawWeaponSelection(S, 0, 0, 200, 150, 255) end end
+    T.eq(read, 0, "the pictures were read as the weapons loaded")
+end)

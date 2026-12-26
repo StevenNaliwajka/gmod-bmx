@@ -85,6 +85,11 @@ local TRICK_FOLLOW = 40     -- 1/s
 --------------------------------------------------------------------------
 -- Where a wheel's axle is in world space right now, and whether it found
 -- ground. Same geometry as Wheel:Simulate, forces omitted.
+--
+-- `i`, the wheel's place in the vehicle's wheel list: what this wheel is standing on is
+-- kept in ent.wheelContacts[i] (the tyre's contact point, the surface's normal, material
+-- and entity, and when), for the tyre marks and the dust (cl_effects.lua). They cost no
+-- trace of their own.
 --------------------------------------------------------------------------
 --
 -- `ent`, not `self`: this is a plain local function, not a method, so there is
@@ -93,7 +98,7 @@ local TRICK_FOLLOW = 40     -- 1/s
 -- one debugging aid this file exists for never drew once. The headless suite
 -- cannot see it (a dedicated server never calls Draw); tests/test_client.lua
 -- can, because it runs this file.
-local function axlePos(ent, mountLocal, radius)
+local function axlePos(ent, mountLocal, radius, i)
     local WC     = ent:Cfg().Wheel
     local maxLen = BMX.WheelReach(WC)
     local down   = -ent:GetUp()
@@ -109,12 +114,21 @@ local function axlePos(ent, mountLocal, radius)
     -- The same disc geometry the server's suspension uses (BMX.DiscContact),
     -- so a wheel is drawn where the simulation thinks it is: the whole value of
     -- drawing them procedurally.
-    local s
+    local s, touch
     if tr.Hit then
-        s = BMX.DiscContact(mount, down, ent:GetRight(), maxLen * tr.Fraction,
+        s, touch = BMX.DiscContact(mount, down, ent:GetRight(), maxLen * tr.Fraction,
             tr.HitNormal, radius or WC.radius)
     end
-    if not s or s > WC.restLength then
+    local off = not s or s > WC.restLength
+    if i then
+        local all = ent.wheelContacts
+        if not all then all = {} ent.wheelContacts = all end
+        local c = all[i]
+        if not c then c = {} all[i] = c end
+        c.at, c.hit = CurTime(), not off
+        c.pos, c.normal, c.mat, c.ent = touch, tr.HitNormal, tr.MatType, tr.Entity
+    end
+    if off then
         return mount + down * WC.restLength, false
     end
     return mount + down * math.max(s, 0), true
@@ -176,8 +190,8 @@ function BMX.WarmStandIn()
     hook.Add("PostDrawOpaqueRenderables", "BMX.WarmStandIn", warmOne)
 end
 hook.Add("InitPostEntity", "BMX.WarmStandIn", function() timer.Simple(4, BMX.WarmStandIn) end)
-function warmOne(depth, sky)
-    if depth or sky then return end
+function warmOne(depth, _, sky3d)       -- (not the second argument: cl_effects.lua, TyreMarks)
+    if depth or sky3d then return end
     local it = warmQueue and table.remove(warmQueue, 1)
     if not it or not (render.OverrideColorWriteEnable and render.OverrideDepthEnable) then
         warmQueue = nil
@@ -706,12 +720,12 @@ local function bikeModel(bike, C)
     local WC = C.Wheel
     local k = WC.wheelbase / 39
     if bike.look == "bmx" then
-        return BMX.BikeMesh.Get(k, WC.radius, bike.look, bike.barBack and { barBack = bike.barBack } or nil)
+        return BMX.BikeMesh.Get(k, WC.radius, bike.look, { barBack = bike.barBack, livery = bike.livery or bike.id })
     end
     return BMX.BikeMesh.Get(k, WC.radius, bike.look, {
         wheelbase = WC.wheelbase, rearRadius = WC.rearRadius, restLength = WC.restLength,
         seat = { C.Chassis.seatOffset.x, C.Chassis.seatOffset.y, C.Chassis.seatOffset.z },
-        extra = BMX.ModelExtra(bike, C),
+        extra = BMX.ModelExtra(bike, C), livery = bike.livery or bike.id,
     })
 end
 
@@ -781,8 +795,8 @@ local function hoveredVehicle()
 end
 -- ...and warmed (its first draws, nothing written: BikeMesh.Warm) in the world's own 3D
 -- pass, which goes on under an open menu: the click finds it ready, not just built.
-hook.Add("PostDrawOpaqueRenderables", "BMX.ModelIntentWarm", function(depth, sky)
-    if depth or sky or not intentId or RealTime() >= intentUntil then return end
+hook.Add("PostDrawOpaqueRenderables", "BMX.ModelIntentWarm", function(depth, _, sky3d)
+    if depth or sky3d or not intentId or RealTime() >= intentUntil then return end
     local BM = BMX.BikeMesh
     if not (BM and BM.Enabled()) then return end
     local px = proxyFor(intentId)
@@ -856,6 +870,41 @@ function BMX.PedallessPegs(ent)
     return { r = Vector(-4.5 * k, -6, 2.5 * k), l = Vector(-4.5 * k, 6, 2.5 * k) }
 end
 
+-- WHERE A MODEL'S GRIPS ARE, for the stand-in drawn while it builds: the right one's inner
+-- and outer end in model space (y to the left; the left one is its mirror), at the
+-- wheelbase given. The stand-in had the BMX's flat bars wherever the vehicle's own are, up
+-- to 9 units off (the road bike's hoods, the fixie's bullhorns, a dirt bike's bars), so
+-- when the model was ready the bars jumped and the rider's hands slid after them for a
+-- fifth of a second. That is the likely cause of the single frame with a fist 7-8 units
+-- off the bar in the GPU gate's 30 fps sweep (city and fixie in every run, the dirt bike
+-- in one); the sweep's note now names the drawing the targets came from, to settle it.
+-- Only the ones that were 4 units off or more: the rest (the cruiser, the mountain bikes,
+-- the e-bikes) are within 3, and further out their arms would search for the grips on the
+-- first ridden frame. tests/test_contacts.lua holds each to the model's; a new vehicle that
+-- misses by more than 3.5 fails there: put its layout's gripR here.
+local STAND_GRIPS = {
+    city      = { wb = 52, a = { 12.01, -14.16, 34.29 }, b = { 7.67, -17.29, 34.85 } },
+    dirtbike  = { wb = 58, a = { 12.90, -10.90, 35.26 }, b = { 12.90, -15.80, 35.26 } },
+    moped     = { wb = 48, a = { 8.00, -9.60, 30.90 }, b = { 8.00, -13.90, 30.90 } },
+    -- (forward grips: the bar runs across this far behind the inner end, then forward)
+    fixie     = { wb = 44, a = { 14.40, -7.65, 27.08 }, b = { 18.60, -8.25, 28.03 }, back = 4 },
+    road      = { wb = 48, a = { 15.47, -7.75, 29.45 }, b = { 18.27, -8.05, 29.77 }, back = 5, drops = true },
+    tandem    = { wb = 70, a = { 30.71, -8.38, 22.98 }, b = { 32.91, -8.42, 23.23 }, back = 4 },
+}
+-- { a = Vector, b = Vector, back = units, drops = bool } for this vehicle's wheelbase, or
+-- nil: its stand-in's own bars then.
+function BMX.StandInGrips(ent)
+    local g = STAND_GRIPS[ent:Bike().id or ent.BikeID or ""]
+    if not g then return nil end
+    local f = ent:Cfg().Wheel.wheelbase / g.wb
+    if not g.at or g.at ~= f then
+        g.at = f
+        g.out = { a = Vector(g.a[1], g.a[2], g.a[3]) * f, b = Vector(g.b[1], g.b[2], g.b[3]) * f,
+                  back = (g.back or 0) * f, drops = g.drops }
+    end
+    return g.out
+end
+
 -- The anchors a model's layout gives (docs/MODELS.md), in model space:
 --   headT headB          the steer axis (the fork and the bars turn about it)
 --   rear front           the axles, as the model was built
@@ -868,6 +917,7 @@ end
 --                        wheel where the simulation has it
 --   forkSlide            a telescopic fork: group "forkLower" (and the front
 --                        wheel) slides along the steer axis, up to this far
+--                        (without a swingPivot: a hardtail, its frame on the rear axle)
 --   shock = { frame, swing, r }  a rear shock drawn between those two points
 --                        (`on = "<link group>"`: its rear eye rides that link)
 --   links = { { group, pivot, tip }, { ... } }  a four-bar rear end (a twin-link,
@@ -898,11 +948,23 @@ function ENT:DrawDetailed(model, S)
     end
 
     -- A RIGID FRAME is pitched to sit on both axles. A SUSPENDED one rides the
-    -- chassis and its swingarm and fork take up the difference, as they do.
-    local suspended = lay.swingPivot ~= nil or lay.forkSlide ~= nil
-    local Pf, upF
-    if suspended then
+    -- chassis and its swingarm and fork take up the difference, as they do. A HARDTAIL
+    -- (a fork that slides, no swingarm) is half of each: its rear axle is on the rear
+    -- wheel, the fork takes up what the front wheel does that the rear does not, and
+    -- the frame is pitched only by what is past the fork's travel.
+    local Pf, upF, hardSlide
+    if lay.swingPivot then
         Pf, upF = P0, up
+    elseif lay.forkSlide then
+        local rA0 = P0(rearA)
+        local span = frontA - rearA
+        local rise = toModel(S.fPos).z - toModel(S.rPos).z - span.z
+        local stz = math.max((lay.headT - lay.headB):GetNormalized().z, 0.3)
+        hardSlide = math.Clamp(rise / stz, -lay.forkSlide * 0.25, lay.forkSlide)
+        local phi = math.asin(math.Clamp((rise - hardSlide * stz) / math.max(span:Length(), 1), -0.7, 0.7))
+        local rPos = S.rPos
+        Pf = function(m) return rPos + rotVec(P0(m) - rA0, right, phi) end
+        upF = rotVec(up, right, phi)
     else
         local rA0, fA0 = P0(rearA), P0(frontA)
         local a, b = fA0 - rA0, S.fPos - S.rPos
@@ -983,13 +1045,16 @@ function ENT:DrawDetailed(model, S)
             return frameMap(Vector(piv.x + dx * c - dz * sn, m.y, piv.z + dx * sn + dz * c))
         end
     end
+    self.bmxLockMap = swingMap      -- (a lock is on the stays: cl_lock.lua)
     -- The fork's lower legs, slid up the stanchions to the front wheel.
     local lowerMap = forkMap
     if lay.forkSlide then
-        local fT = toModel(S.fPos)
         local st = (lay.headT - lay.headB):GetNormalized()
-        local d = (fT.z - frontA.z) / math.max(st.z, 0.3)
-        d = math.Clamp(d, -lay.forkSlide * 0.25, lay.forkSlide)
+        local d = hardSlide
+        if not d then
+            d = (toModel(S.fPos).z - frontA.z) / math.max(st.z, 0.3)
+            d = math.Clamp(d, -lay.forkSlide * 0.25, lay.forkSlide)
+        end
         lowerMap = function(m) return forkMap(m + st * d) end
     end
 
@@ -1225,7 +1290,12 @@ function ENT:Draw()
     -- is drawn from the same shapes by its own function, handed this file's
     -- primitives (BMX.DrawKit, at the bottom).
     local custom = BMX.DrawVehicle and BMX.DrawVehicle[bike.family]
-    if custom then return custom(self, BMX.DrawKit) end
+    self.bmxLockMap = nil           -- (where this drawing puts the part a lock is on: cl_lock.lua)
+    if custom then
+        custom(self, BMX.DrawKit)
+        if BMX.DrawLock and self:GetLocked() then BMX.DrawLock(self) end
+        return
+    end
 
     local C    = self:Cfg()
     local WC   = C.Wheel
@@ -1328,8 +1398,8 @@ function ENT:Draw()
         fHit = self:GetGrounded()
         rHit = fHit
     else
-        fPos, fHit = axlePos(self, Vector( half, 0, lift))
-        rPos, rHit = axlePos(self, Vector(-half, 0, lift))
+        fPos, fHit = axlePos(self, Vector( half, 0, lift), nil, 1)
+        rPos, rHit = axlePos(self, Vector(-half, 0, lift), nil, 2)
     end
 
     local fallen = math.abs((BMX.Attitude(self, vector_up))) > C.Stand.maxRoll
@@ -1492,12 +1562,27 @@ function ENT:Draw()
     local d = P(FRAME.bars - Vector(bike.barBack or 0, 0, 0)) - headT
     local barsC0 = headT + steeredFwd * d:Dot(fwd) + up * d:Dot(up)
     local stemTop0 = headT + up * (3 * k)
+    -- The model's own grips, where its layout has them (BMX.StandInGrips), about the same
+    -- steered head: { inner right, inner left, outer right, outer left }.
+    local stand = anchored and BMX.StandInGrips(self)
+    local sAR, sAL, sBR, sBL
+    if stand then
+        local function at(v, side)
+            local q = self:LocalToWorld(Vector(v.x, v.y * side, v.z) + lift0)
+            if bodyRoll ~= 0 then q = rotAbout(q, bodyC, fwd, bodyRoll) end
+            local o = q - headT
+            return headT + steeredFwd * o:Dot(fwd) + frontAxle * o:Dot(right) + up * o:Dot(up)
+        end
+        sAR, sAL, sBR, sBL = at(stand.a, 1), at(stand.a, -1), at(stand.b, 1), at(stand.b, -1)
+        barsC0 = (sAR + sAL) * 0.5 - steeredFwd * stand.back
+    end
     local function barsAt(spin, turn)
         local stem = rotAbout(stemTop0, headB, steerAxis, spin)
         local function R(p)
             p = rotAbout(p, headB, steerAxis, spin)
             return rotAbout(p, stem, frontAxle, turn)
         end
+        if stand then return R(stemTop0), R(barsC0), R(sAL), R(sAR), R(sBL), R(sBR) end
         return R(stemTop0), R(barsC0), R(barsC0 - frontAxle * (11 * k)),
             R(barsC0 + frontAxle * (11 * k)), R(barsC0 - frontAxle * (14.5 * k)),
             R(barsC0 + frontAxle * (14.5 * k))
@@ -1513,7 +1598,15 @@ function ENT:Draw()
     }
     tube(headT, stemTop, 1.4 * k, COL_PART)
     tube(stemTop, barsC, 1.0 * k, COL_PART)         -- the rise of the bar
-    tube(barL, barR, 0.95 * k, COL_PART)
+    if stand and stand.back > 0 then
+        -- across, then forward to the grips
+        local half = barAxle * ((barR - barL):Length() * 0.5)
+        tube(barsC - half, barsC + half, 0.95 * k, COL_PART)
+        tube(barsC - half, barL, 0.95 * k, COL_PART)
+        tube(barsC + half, barR, 0.95 * k, COL_PART)
+    else
+        tube(barL, barR, 0.95 * k, COL_PART)
+    end
     tube(barL, gripL, 1.5 * k, COL_TYRE)            -- grips
     tube(barR, gripR, 1.5 * k, COL_TYRE)
 
@@ -1523,6 +1616,18 @@ function ENT:Draw()
     -- bike's. Both are drawn from the same bar points the hands are aimed at, so
     -- they turn, spin and fold with the bars exactly as the flat bar does.
     local style = bike.barStyle
+    if stand then
+        -- The grips above are where the hands go already; a road bike's drops hang from its hoods.
+        style = nil
+        if stand.drops then
+            for _, g in ipairs({ gripL, gripR }) do
+                local a = g + bars.fwd * (0.5 * k) - up * (4.0 * k)
+                local b = a - bars.fwd * (6.0 * k) - up * (2.0 * k)
+                tube(g, a, 1.2 * k, COL_TYRE)
+                tube(a, b, 1.2 * k, COL_TYRE)
+            end
+        end
+    end
     if style == "drop" or style == "swept" then
         local f = bars.fwd
         for _, g in ipairs({ gripL, gripR }) do
@@ -1762,7 +1867,7 @@ function ENT:Draw()
         end
     end
 
-    -- LOCKED to the world (G13, sv_lock.lua): a chain round the rear wheel and a padlock.
+    -- LOCKED to the world (G13, sv_lock.lua): the bike lock through the rear wheel.
     if BMX.DrawLock and self:GetLocked() then BMX.DrawLock(self) end
 
     if self:GetStandDown() then

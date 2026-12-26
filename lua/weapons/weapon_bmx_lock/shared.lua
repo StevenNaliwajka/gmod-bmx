@@ -1,7 +1,7 @@
 --[[--------------------------------------------------------------------------
     weapons/weapon_bmx_lock/shared.lua
 
-    THE BIKE LOCK (G13): a chain and a padlock, for roleplay.
+    THE BIKE LOCK (G13): a U-lock, for roleplay.
 
         left click    lock the bike you are aiming at to the world (parked, on the ground)
         right click   unlock it: yours, or anyone's if you have "BMX - Unlock Any Lock"
@@ -18,7 +18,8 @@ SWEP.Instructions  = "Left click: lock the bike you are aiming at to the ground.
 SWEP.Spawnable     = true
 SWEP.AdminOnly     = false
 
--- Base-game models only: the tool gun's, held like one.
+-- The tool gun's base-game models give the hands their pose and the weapon its size on
+-- the ground. They are not what is drawn: the lock is (cl_init.lua).
 SWEP.ViewModel     = "models/weapons/c_toolgun.mdl"
 SWEP.WorldModel    = "models/weapons/w_toolgun.mdl"
 SWEP.UseHands      = true
@@ -39,11 +40,12 @@ SWEP.Cooldown = 0.6
 
 function SWEP:Initialize()
     self:SetHoldType("pistol")
+    self:DrawShadow(false)      -- (the hidden tool gun's)
 end
 
 -- Say something to the holder, on the server (the client has nothing to say).
-local function say(self, msg)
-    if SERVER and IsValid(self:GetOwner()) then self:GetOwner():ChatPrint("[BMX] " .. msg) end
+local function say(self, ...)
+    if SERVER and IsValid(self:GetOwner()) then BMX.Tell(self:GetOwner(), ...) end
 end
 
 function SWEP:PrimaryAttack()
@@ -57,7 +59,7 @@ function SWEP:PrimaryAttack()
         self:EmitSound("doors/door_latch3.wav", 60, 110)
         say(self, "locked. Only you (or an admin) can unlock it.")
     else
-        say(self, "cannot lock it: " .. tostring(why) .. ".")
+        say(self, "cannot lock it: %s.", BMX.T(why))
     end
 end
 
@@ -72,7 +74,7 @@ function SWEP:SecondaryAttack()
         self:EmitSound("doors/door_latch1.wav", 60, 100)
         say(self, "unlocked.")
     else
-        say(self, "cannot unlock it: " .. tostring(why) .. ".")
+        say(self, "cannot unlock it: %s.", BMX.T(why))
     end
 end
 
@@ -81,7 +83,7 @@ function SWEP:Reload()
     self.nextInfo = CurTime() + 1
     local bike = BMX.Lock.Aimed(self:GetOwner())
     local lock = bike and BMX.Lock.Of(bike)
-    say(self, lock and ("locked by " .. tostring(lock.ownerName) .. ".") or "that bike is not locked.")
+    if lock then say(self, "locked by %s.", BMX.Lock.OwnerName(lock)) else say(self, "that bike is not locked.") end
 end
 
 -- Nothing on the weapon is held to the server's setting: the bikes' switch is checked

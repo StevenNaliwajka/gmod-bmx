@@ -57,6 +57,21 @@ if #files == 0 then
     os.exit(2)
 end
 
+-- ONE FILE OF THE SUITE (BMX_TEST_FILE=test_x, set by tools/run-tests.sh, which gives every
+-- file a process of its own): the other files are not even loaded. It says which case it is
+-- on ("  run  ..."), line by line, so a case that never ends is named when it is stopped.
+local ONE = os.getenv("BMX_TEST_FILE")
+if ONE == "" then ONE = nil end
+if ONE then
+    io.stdout:setvbuf("line")
+    local keep = {}
+    for _, f in ipairs(files) do
+        if f:match("([^/]+)%.lua$") == ONE then keep[1] = f end
+    end
+    if not keep[1] then io.stderr:write("no test file " .. ONE .. "\n") os.exit(2) end
+    files = keep
+end
+
 for _, f in ipairs(files) do
     T.current = f:match("([^/]+)%.lua$")
     local chunk, err = loadfile(f)
@@ -67,13 +82,58 @@ for _, f in ipairs(files) do
     chunk()
 end
 
-local passed, failed, ran = 0, 0, 0
+-- ONE SHARD OF THE SUITE (BMX_TEST_SHARD=i/n, set by tools/run-tests.sh when it runs n
+-- Lua processes side by side: the suite is one thread, so a CI job's other CPUs sat idle).
+-- A test FILE is the unit: its cases share the file's locals (test_bikemodel's cases use what
+-- an earlier one built), so a file's cases always run together, in order. Files go to the
+-- shard with the fewest matching cases so far, biggest file first: the same split every run.
+local SHARD_I, SHARD_N = (os.getenv("BMX_TEST_SHARD") or ""):match("^(%d+)/(%d+)$")
+SHARD_I, SHARD_N = tonumber(SHARD_I), tonumber(SHARD_N)
+if SHARD_N and (SHARD_N < 1 or SHARD_I < 1 or SHARD_I > SHARD_N) then
+    io.stderr:write("BMX_TEST_SHARD must be i/n with 1 <= i <= n\n")
+    os.exit(2)
+end
+local function matches(c) return not filter or (c.file .. ": " .. c.name):find(filter, 1, true) end
+
+-- BMX_TEST_LIST=1: only the names of the files that have a matching case, for the same script.
+if os.getenv("BMX_TEST_LIST") == "1" then
+    local seen = {}
+    for _, c in ipairs(T.cases) do
+        if matches(c) and not seen[c.file] then seen[c.file] = true; print(c.file) end
+    end
+    os.exit(next(seen) and 0 or 2)
+end
+local shardOf = {}
+if SHARD_N then
+    local count, files = {}, {}
+    for _, c in ipairs(T.cases) do
+        if matches(c) then
+            if not count[c.file] then count[c.file] = 0; files[#files + 1] = c.file end
+            count[c.file] = count[c.file] + 1
+        end
+    end
+    table.sort(files, function(a, b) if count[a] ~= count[b] then return count[a] > count[b] end return a < b end)
+    local load = {}
+    for i = 1, SHARD_N do load[i] = 0 end
+    for _, f in ipairs(files) do
+        local best = 1
+        for i = 2, SHARD_N do if load[i] < load[best] then best = i end end
+        shardOf[f] = best; load[best] = load[best] + count[f]
+    end
+end
+
+local passed, failed, ran, matched = 0, 0, 0, 0
 local failures = {}
 local t0 = os.clock()
 
 for _, c in ipairs(T.cases) do
     local label = c.file .. ": " .. c.name
-    if not filter or label:find(filter, 1, true) then
+    local mine = matches(c)
+    if mine then
+        matched = matched + 1
+        if SHARD_N then mine = shardOf[c.file] == SHARD_I end
+    end
+    if mine then
         ran = ran + 1
         -- EVERY CASE FROM THE SAME RANDOM SEQUENCE. The addon draws on
         -- math.random (a grind's or a manual's meter starts at a random
@@ -84,6 +144,7 @@ for _, c in ipairs(T.cases) do
         -- it passed on its own. Seeded per case, a case is what it is
         -- whichever cases ran first, or whether any did. BMX_TEST_SEED runs
         -- the suite on another sequence.
+        if ONE then print("  run  " .. label) end
         math.randomseed(SEED)
         local ok, err = xpcall(c.fn, function(e)
             if type(e) == "table" and e.bmx_test_failure then return e.msg end
@@ -120,7 +181,7 @@ end
 print(string.format("\n%d passed, %d failed, %d run (%.1fs)", passed, failed, ran,
     os.clock() - t0))
 
-if ran == 0 then
+if matched == 0 then
     print("nothing matched " .. tostring(filter))
     os.exit(2)
 end

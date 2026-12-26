@@ -63,12 +63,19 @@ What exists:
   networked strings; the server builds `PhysicsInitMultiConvex` from
   `BMX.Park.Build` (`sh_park.lua`) and the client builds the same hulls for
   prediction and draws the same build's faces (`cl_park.lua`, one IMesh per
-  distinct piece). Frozen on spawn, physgun-able, dupes. No model, no sound.
-- 15 shapes, 78 spawn-menu classes in the category **BMX Park**: kicker,
+  distinct piece). What a piece is built of (ply sheets and their seams, screws,
+  steel plates, the frame down the sides, concrete joints and chips, wax, worn
+  coping, clods) is a second mesh, `cl_park_detail.lua`: coloured triangles
+  within 0.25 u of the faces, at most 3000 a piece, made between frames and never
+  in a draw, not drawn past 1800 u (`bmx_lod_scale` stretches it) or with
+  `bmx_park_detail 0`. It changes neither the collision nor the grind lines. Frozen on spawn, physgun-able, dupes. No model, no sound.
+- 18 shapes, 87 spawn-menu classes in the category **BMX Park**: kicker,
   launch ramp, quarter pipe (low/mid/tall), spine (3 heights), bank, funbox,
   pyramid, flat rail, down rail (with stairs), kinked rail, ledge and manual
   pad, hubba (with stairs), bowl corner (3 heights), dirt jump pair (3 gaps),
-  drop-in deck (3 heights), each S/M/L. A quarter pipe's curve is 8 convex
+  drop-in deck (3 heights), and the street furniture (bench, picnic table,
+  jersey barrier: as high as the real thing in every size, the size is the
+  length), each S/M/L. A quarter pipe's curve is 8 convex
   strips; the drawn surface is the same chords.
 - **Grind tags.** Rails, ledges, manual pads and coping come out of the
   generator as `grind` lines (`ENT:GrindLines()`, `BMX.Park.WorldGrind`).
@@ -81,9 +88,10 @@ What exists:
 - Tool `bmx_park` (Construction): left places or snaps edge to edge
   (`BMX.Park.Snap`, nearest side in the target's own proportions; optional
   slide in steps of 8), right turns a quarter, reload removes, a ghost box shows
-  the spot.
+  the spot. Its panel picks the piece, the size and the kind by picture
+  (`BMX.Menu.ParkIcon`), each as the other two are set.
 - `bmx_park_save <name>` / `bmx_park_load <name>` (`data/bmx/parks/<map>/<name>.json`,
-  world positions), `bmx_park_preset <street_plaza|vert_ramp|dirt_line>` (built
+  world positions), `bmx_park_preset <street_plaza|vert_ramp|dirt_line|city_spot>` (built
   where you aim; the layout is computed from footprints so it cannot overlap),
   `bmx_park_clear`, `bmx_park_list`. All but the list need the new CAMI
   privilege **BMX - Build Parks** (admin).
@@ -92,7 +100,8 @@ What exists:
 - Offline: `tests/test_park.lua` (hull validity by brute-force face search,
   mesh vs collision, grind tags vs `C.Grind`, snap touching at every turn,
   save/load round trip, privilege, presets vs cap, the tool). Headless:
-  `park_quarterpipe_ride_up`, `park_flat_rail_grind`.
+  `park_quarterpipe_ride_up`, `park_flat_rail_grind`, `park_bench_grind`,
+  `park_picnictable_grind`, `park_jerseybarrier_grind`.
 
 Not done: G05, G06 and G16 cases still build their own terrain (the pieces are
 there to switch to); no icons in the spawn menu (no model to render); no

@@ -741,8 +741,10 @@ T.test("client perf: pointing at a vehicle in the menu builds its model before t
     T.ok(warm ~= nil, "the menu-intent warming hook is there")
     warm(true, false)
     T.eq(drawn, 0, "not in the depth pass")
+    warm(false, true, true)
+    T.eq(drawn, 0, "nor in the 3D skybox's")
     for _ = 1, 2000 do
-        warm(false, false)
+        warm(false, true, false)      -- the world, on a map without a 3D skybox
         local _, st2 = status()
         if st2 == "ready" then break end
     end
@@ -818,6 +820,54 @@ T.test("client perf: after joining, every vehicle material is made one a tick, b
     T.eq(#cl.errors, 0, "no errors: " .. table.concat(cl.errors, " | "))
 end)
 
+-- ...AND A VEHICLE'S LETTERING WHILE ITS MODEL IS BUILT. Each livery (cl_livery.lua) is two
+-- textures of its own, half a megabyte each, so they are made for the vehicles this client
+-- meets, not all while joining: in the build, one a slice, a slice a frame. The first frame
+-- that draws the model (and every one after) finds them made. Every livery is tried.
+T.test("client perf: a vehicle's lettering is made during its build, one texture a frame, never in the frame that draws it", function()
+    local _, world = F.server()
+    local cl = F.client(world)
+    MF.enable(cl)
+    local E, B = cl.env, cl.env.BMX
+    local BM = B.BikeMesh
+    BM.Clear()
+    local made = 0
+    local rt = E.GetRenderTargetEx
+    E.GetRenderTargetEx = function(name, ...)
+        if name:find("decal") or name:find("tyretext") then made = made + 1 end
+        return rt(name, ...)
+    end
+    -- A box for a model, one of each lettered part: what is tested is when the textures are
+    -- made, and twenty real models would be a minute of building.
+    B.BikeGeo.RegisterKind("lettered", function()
+        local M = B.BikeGeo.prim.newModel()
+        for _, role in ipairs({ "paint", "decal", "tyretext" }) do
+            B.BikeGeo.prim.box(M:bucket("frame", role, role ~= "paint"), { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 })
+        end
+        M.layout = {}
+        return M
+    end)
+    local tried = 0
+    for id in pairs(B.Livery.all) do
+        tried = tried + 1
+        local before, most, m = made, 0, nil
+        for _ = 1, 200 do
+            local was = made
+            m = BM.Get(1, 10, "lettered", { livery = id })
+            most = math.max(most, made - was)
+            if m then break end
+        end
+        T.ok(m, id .. ": built")
+        T.eq(made - before, 2, id .. ": its two textures were made while it was built")
+        T.between(most, 0, 1, id .. ": at most one a frame")
+        local was = made
+        BM.DrawGroup(m, "frame", BM.Matrix(E.Vector(0, 0, 0), E.Vector(1, 0, 0), E.Vector(0, 1, 0), E.Vector(0, 0, 1)), nil, 0)
+        T.eq(made, was, id .. ": none is made in the frame that draws it")
+    end
+    T.ok(tried >= 16, "liveries tried: " .. tried)
+    T.eq(#cl.errors, 0, "no errors: " .. table.concat(cl.errors, " | "))
+end)
+
 -- THE STAND-IN'S SHAPES LOADED WHILE JOINING: the first spawn of a session drew its
 -- stand-in from base-game models (a cylinder, a ball, a box, the tyre) nothing had
 -- loaded, in four materials, all in that spawn's frames. Each is drawn once after
@@ -846,7 +896,7 @@ T.test("client perf: after joining, the stand-in's shapes are drawn once each, i
     end
     B.WarmStandIn()
     local frames = 0
-    for _ = 1, 40 do E.hook.Run("PostDrawOpaqueRenderables", false, false) frames = frames + 1 end
+    for _ = 1, 40 do E.hook.Run("PostDrawOpaqueRenderables", false, true, false) frames = frames + 1 end
     for _, kind in ipairs({ "cyl", "sph", "box" }) do
         for _, mt in pairs(B.BikeMaterials) do
             T.ok(hidden[B.BikePrimitives[kind].model .. "|" .. mt], kind .. " drawn in " .. mt)
@@ -968,6 +1018,33 @@ T.test("client perf: a ride's first frames get no model-build slice (the dearest
     end
     world.frame = world.frame + 1
     T.ok(BM.SliceBudget() > 0, "after them, the build goes on")
+end)
+
+T.test("client perf: the very frame the player gets on has no model-build slice either", function()
+    -- (a slice is taken in Think, before the solve that asks for quiet: a 2-8 ms slice was
+    -- in every first-ride frame over the budget, GPU gate, 2026-12-22)
+    local sv, world = F.server()
+    local cl = F.client(world)
+    local E = cl.env
+    local BM = E.BMX.BikeMesh
+    world.dt = 1 / 250
+    for _ = 1, 300 do E.hook.Run("Think") end
+    world.frame = 1
+    E.FrameNumber = function() return world.frame end
+    local ply = cl:player("Rider")
+    cl.localPlayer = ply
+    local bike = cl:clientEntity("bmx_base")
+    local on
+    E.BMX.LocalBike = function(p) return p == ply and on or nil end
+    T.ok(BM.SliceBudget() > 0, "on foot: an ordinary slice")
+    world.frame, on = 2, bike
+    T.eq(BM.SliceBudget(), 0, "the frame they get on: none")
+    world.frame = 5
+    T.eq(BM.SliceBudget(), 0, "nor the three after it")
+    world.frame = 6
+    T.ok(BM.SliceBudget() > 0, "then the build goes on, still riding")
+    world.frame, on = 7, nil
+    T.ok(BM.SliceBudget() > 0, "getting off costs it nothing")
 end)
 
 T.test("client perf: after a long frame the model build takes half its slice", function()
@@ -1137,4 +1214,26 @@ T.test("client perf: a vehicle's ready model is remembered, and forgotten when i
     T.eq(BM.Remembered(owner2, bike, C, none), nil, "and again")
     T.eq(building, 2, "asked both times")
     BM.Enabled = enabled
+end)
+
+-- The GPU gate fails when a vehicle its baseline lists did not run, so one that is not
+-- listed (the trail bike, at first) could go missing from it unsaid.
+T.test("client perf: the GPU gate's baseline lists every vehicle there is", function()
+    local J = require("lib.json")
+    local here = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or "tests"
+    local f = assert(io.open(here .. "/../tools/bench/baseline.json", "rb"))
+    local base = J.decode(f:read("*a"))
+    f:close()
+    local sweep, spawns = {}, {}
+    for _, id in ipairs(base.camsweep_vehicles) do sweep[id] = true end
+    for _, id in ipairs(base.spawn_kinds) do spawns[id] = true end
+    local n = 0
+    for id, def in pairs(F.server().env.BMX.Vehicles) do
+        if not def.hidden then      -- (the test cart is in no menu)
+            n = n + 1
+            T.ok(sweep[id], id .. " is in camsweep_vehicles")
+            T.ok(spawns[id] or def.worn, id .. " is in spawn_kinds")
+        end
+    end
+    T.ok(n >= 21, n .. " vehicles")
 end)

@@ -1,9 +1,9 @@
 --[[--------------------------------------------------------------------------
     bmx/cl_geo_mtb.lua
 
-    The models of the downhill bikes and the e-bike, built in code (docs/MODELS.md).
+    The models of the mountain bikes and the e-bike, built in code (docs/MODELS.md).
     Kinds: dh, twinlink, fourbar, highpivot (one builder, four frames: see THE
-    DOWNHILL BIKES below), ebike.
+    DOWNHILL BIKES below), ebike, trail.
 
     dh     a long-travel single-pivot downhill bike: a hydroformed front
            triangle, a triangulated swingarm (group "swingarm", about
@@ -26,6 +26,9 @@
            pitched to its wheels), hydraulic discs, 2.25" tyres, a 9-speed
            cassette and derailleur, fenders, a rack with its tail light, a
            headlamp, the handlebar display and its remote, the bell.
+    trail  a hardtail trail bike: a rigid rear end, a single-crown fork whose
+           lowers slide, 29-inch knobbly tyres, a wide-range cassette, a
+           dropper post, wide bars on a short stem.
 
     Built in real units round the registry's sizes: the axles at -wb/2 and
     +wb/2, the saddle's top at seat + (-0.5, 0, 2).
@@ -980,6 +983,15 @@ local function dhBike(opt, G, v)
             capScrew(Cd, V(shF[1], 1.12 * s, shF[3]), V(0, s, 0), 0.2, 0.12)
         end
         sweep(Al, { V(shF[1], -1.1, shF[3]), V(shF[1], 1.1, shF[3]) }, 0.18, 10)
+        -- the bike's name down each side of the tube, from clear of the head tube to
+        -- clear of the ears
+        local atEar, total = 0, 0
+        for i = 2, #dtPts do
+            total = total + len(sub(dtPts[i], dtPts[i - 1]))
+            if i == bi then atEar = total end
+        end
+        G.parts.decalTube(M, "frame", dtPts, { hu = function(t) return 1.2 - 0.15 * t end,
+                          hv = function(t) return 0.95 - 0.1 * t end, rc = 0.55 }, 2.5 / total, (atEar - 3.0) / total)
     end
     -- cable and hose runs under the down tube
     for _, yy in ipairs({ 0.45, -0.45 }) do
@@ -1510,6 +1522,9 @@ G.RegisterKind("ebike", function(opt, G)
         lathe(Cd, { { 0, 0, true }, { 0.3, 0, true }, { 0.28, 0.12 }, { 0, 0.14, true } }, add(add(mid[1], mul(mid[2], 0.28)), V(0, 0.75, 0)), mid[2], 14)
         lathe(M:bucket("frame", "rubber"), { { 0, 0, true }, { 0.36, 0, true }, { 0.34, 0.18 }, { 0, 0.2, true } }, add(dtPts[floor(#dtPts * 0.8)], V(0, 1.36, 0)), Y, 14)
     end
+    -- the bike's name on the painted side over the battery, short of the charge port
+    G.parts.decalTube(M, "frame", dtPts, { hu = function(t) return 1.75 - 0.1 * t end, hv = 1.35, rc = 0.75 },
+                      0.2, 0.7, { lo = -0.85, hi = 1.5 })
     -- top tube: sloping, from the head tube to the seat tube
     local tt0 = sub(headT, mul(u, 1.1))
     local tt1 = onST(stTop[3] - 1.4)
@@ -1822,6 +1837,337 @@ G.RegisterKind("ebike", function(opt, G)
         gripR = gripR, gripL = gripL,
         bellPivot = bellPivot, bellAxis = bellAxis,
         stand = standAt,
+    }
+    return M
+end)
+
+--------------------------------------------------------------------------
+-- THE TRAIL BIKE (kind "trail"): an aluminium hardtail, which is to say a mountain bike
+-- that is not a downhill one. A kinked, shaped front triangle with a bottle in it, thin
+-- stays straight to the dropouts, a single-crown fork whose lowers slide (group
+-- "forkLower"; there is no swingarm, so the frame sits on its rear axle and the fork
+-- alone takes up the difference, cl_init.lua DrawDetailed), 29 x 2.35 knobblies, one
+-- ring and an eight-cog cassette that are the registry's gears (32 over 34 to 10 is 0.95
+-- to 3.2), 180 mm rotors, a dropper post with its lever, 780 mm bars on a short stem.
+--------------------------------------------------------------------------
+G.RegisterKind("trail", function(opt, G)
+    local M = Pm.newModel()
+    local wb = opt.wheelbase or 46
+    local R = opt.radius or 14.5
+    local k = opt.k or wb / 39
+    local seat = opt.seat or { -12.4, 0, 21.2 }
+    local rear, front = V(-wb / 2, 0, 0), V(wb / 2, 0, 0)
+    local sit = V(seat[1] - 0.5, 0, seat[3] + 2.0)
+    local bb = V(-4.5 * k, 0, 2.5 * k)
+    local travel = 4.7                                    -- 120 mm
+
+    local P = M:bucket("frame", "paint")
+    local Bk = M:bucket("frame", "black")
+    local Cd = M:bucket("frame", "chrome", true)
+    local Al = M:bucket("frame", "alloy")
+    local FD = M:bucket("frame", "black", true)
+
+    -- STEERING: 66 degrees, between the e-bike's 69 and the downhill bikes' 63
+    local ha = math.rad(66)
+    local u = V(-cos(ha), 0, sin(ha))
+    local fwdP = V(sin(ha), 0, cos(ha))
+    local off = 1.75
+    local legY = 2.7
+    local a2c = R + travel + 2.9                          -- axle to the crown's middle, along the legs
+    local crLeg = add(front, mul(u, a2c))
+    local crSt = sub(crLeg, mul(fwdP, off))
+    local headB = add(crSt, mul(u, 0.85))
+    local htLen = 4.7
+    local headT = add(headB, mul(u, htLen))
+    local stemBase = add(headT, mul(u, 1.35))             -- the stem's middle on the steerer
+
+    local stDir = norm(sub(add(sit, V(0.9, 0, -3.0)), bb))
+    local function onST(z) return add(bb, mul(stDir, (z - bb[3]) / stDir[3])) end
+    local stTop = onST(sit[3] - 7.0)                      -- low: the dropper is what fills the rest
+    local postTop = onST(sit[3] - 1.4)
+    local dropY = 3.0
+    local hubR, hubF = 2.85, 2.1
+    local rotor = 3.55                                    -- 180 mm
+
+    ------------------------------------------------------------------
+    -- FRONT TRIANGLE
+    ------------------------------------------------------------------
+    lathe(P, { { 0, -0.3, true }, { 1.12, -0.3, true }, { 1.15, -0.15 }, { 1.06, 0.6 }, { 0.98, 1.6 }, { 0.93, htLen - 0.6 },
+               { 0.98, htLen - 0.1 }, { 0.96, htLen + 0.25, true }, { 0, htLen + 0.25, true } }, headB, u, 28)
+    lathe(Bk, { { 0.6, 0, true }, { 1.1, 0, true }, { 1.1, 0.25, true }, { 0.6, 0.25, true } }, sub(headB, mul(u, 0.55)), u, 26)
+    lathe(Bk, { { 0.6, 0, true }, { 0.96, 0, true }, { 0.96, 0.28, true }, { 0.6, 0.28, true } }, add(headT, mul(u, 0.25)), u, 24)
+    -- down tube: big and shaped, leaving the head tube straight ahead of the fork's crown
+    -- and turning down to the bottom bracket
+    local dt0 = add(headB, mul(u, 1.05))
+    local dt1 = add(bb, V(0.7, 0, 0.6))
+    local dtPts = bez3(add(dt0, mul(fwdP, -0.2)), add(lerp(dt0, dt1, 0.3), V(0, 0, 0.5)), add(lerp(dt0, dt1, 0.68), V(0, 0, -0.5)), dt1, 18)
+    local dtHu = function(t) return 1.12 - 0.12 * t end   -- (along the frame's plane, then across it)
+    local dtHv = function(t) return 0.86 - 0.02 * t end
+    rrTube(P, dtPts, dtHu, dtHv, 0.5, 24, V(0, 0, 1))
+    -- top tube: low, for room over it, bowed down to the seat tube
+    local tt0 = sub(headT, mul(u, 0.95))
+    local tt1 = onST(stTop[3] - 1.3)
+    local ttPts = bez3(add(tt0, mul(fwdP, -0.3)), add(lerp(tt0, tt1, 0.35), V(0, 0, 0.1)), add(lerp(tt0, tt1, 0.7), V(0, 0, -0.45)), tt1, 16)
+    rrTube(P, ttPts, function(t) return 0.86 - 0.22 * t end, function(t) return 0.7 - 0.06 * t end, 0.42, 22, V(0, 0, 1))
+    -- seat tube, its collar and the collar's bolt
+    sweep(P, { bb, stTop }, function(t) return 0.84 - 0.08 * t end, 22, { capStart = false })
+    lathe(Bk, { { 0.76, -0.5, true }, { 0.9, -0.45 }, { 0.9, 0.2 }, { 0.76, 0.25, true } }, stTop, stDir, 20)
+    capScrew(Cd, add(sub(stTop, mul(stDir, 0.15)), V(-0.93, 0, 0)), V(-1, 0, 0), 0.13, 0.1)
+    -- the bottom bracket's shell and its cups
+    lathe(P, { { 0, -1.42, true }, { 1.0, -1.42, true }, { 1.06, -1.25 }, { 1.06, 1.25 }, { 1.0, 1.42, true }, { 0, 1.42, true } }, bb, Y, 28)
+    for _, s in ipairs({ 1, -1 }) do
+        lathe(Bk, { { 0.4, 0, true }, { 0.9, 0, true }, { 0.86, 0.22, true }, { 0.4, 0.22, true } }, add(bb, V(0, 1.42 * s, 0)), V(0, s, 0), 22)
+    end
+
+    -- where along the down tube each thing on it goes, in tube lengths from the head tube
+    local dtLen = 0
+    for i = 2, #dtPts do dtLen = dtLen + len(sub(dtPts[i], dtPts[i - 1])) end
+    G.parts.decalTube(M, "frame", dtPts, { hu = dtHu, hv = dtHv, rc = 0.5 }, 2.6 / dtLen, 1 - 4.0 / dtLen)
+    -- hoses and the shifter's cable, under it
+    for _, yy in ipairs({ 0.42, 0, -0.42 }) do
+        local run = {}
+        for i = 2, #dtPts - 2 do run[#run + 1] = add(dtPts[i], V(0.25, yy, -1.12)) end
+        sweep(FD, run, 0.1, 6)
+    end
+    -- the bottle, in its cage on the down tube's upper side
+    do
+        local a, b = dtPts[floor(#dtPts * 0.46)], dtPts[floor(#dtPts * 0.82)]
+        local d = norm(sub(b, a))
+        local out = norm(cross(Y, d))
+        if out[3] < 0 then out = mul(out, -1) end
+        local foot = add(b, mul(out, 1.12 + 1.35))         -- the bottle's axis runs back up from here
+        local up = mul(d, -1)
+        local Bt = M:bucket("frame", "white", true)
+        lathe(Bt, { { 0, 0, true }, { 1.05, 0 }, { 1.2, 0.15 }, { 1.2, 2.3 }, { 1.08, 2.6 }, { 1.08, 2.95 }, { 1.2, 3.25 }, { 1.2, 4.6 },
+                    { 1.0, 5.0 }, { 0.8, 5.1, true } }, foot, up, 24)
+        lathe(FD, { { 0.82, 5.05, true }, { 0.86, 5.5 }, { 0.6, 5.72 }, { 0.34, 5.8 }, { 0.34, 6.25 }, { 0, 6.3, true } }, foot, up, 20)
+        for _, s in ipairs({ 1, -1 }) do
+            -- each arm: up from the mount, round the bottle's side, over its shoulder
+            local function at(h, ang) return add(add(foot, mul(up, h)), add(mul(out, -cos(ang) * 1.27), V(0, sin(ang) * 1.27 * s, 0))) end
+            sweep(FD, spline({ at(-0.15, 0.1), at(0.1, 0.9), at(1.0, 1.75), at(2.4, 2.1), at(2.78, 1.4), at(2.7, 0.25) }, 5), 0.1, 8)
+        end
+        sweep(FD, { add(add(foot, mul(up, 0.3)), mul(out, -1.32)), add(add(foot, mul(up, 3.4)), mul(out, -1.32)) }, function() return 0.09, 0.4 end, 8, { up = out })
+        for _, h in ipairs({ 0.7, 2.9 }) do capScrew(Cd, add(add(foot, mul(up, h)), mul(out, -1.24)), out, 0.15, 0.08) end
+    end
+
+    ------------------------------------------------------------------
+    -- REAR TRIANGLE: thin stays to the dropouts, nothing moves
+    ------------------------------------------------------------------
+    -- (the chainstay goes between the tyre and the ring, then out between the chain's runs)
+    local function cstay(s)
+        return spline({ add(bb, V(-0.5, 0.95 * s, -0.1)), V(bb[1] - 2.7, 1.3 * s, bb[3] - 0.45), V(bb[1] - 5.2, 2.2 * s, bb[3] - 1.0),
+                        V(rear[1] + 7, 2.75 * s, 0.85), V(rear[1] + 1.1, dropY * s, 0.2) }, 5)
+    end
+    -- (the seat stay keeps in over the tyre: a rider's calf goes past it with the foot back)
+    local function sstay(s)
+        return bez3(add(sub(stTop, mul(stDir, 1.6)), V(-0.3, 0.7 * s, 0)), add(sub(stTop, mul(stDir, 3.6)), V(-2.0, 2.2 * s, 0)),
+                    V(rear[1] + 4.6, 2.75 * s, 4.6), V(rear[1] + 0.7, dropY * s, 0.8), 18)
+    end
+    for _, s in ipairs({ 1, -1 }) do
+        rrTube(P, cstay(s), function(t) return 0.62 - 0.2 * t end, function(t) return 0.36 - 0.06 * t end, 0.25, 16, V(0, 0, 1))
+        sweep(P, sstay(s), function(t) return 0.42 - 0.08 * t end, 16, { capStart = false })
+        local loop = circleHull({ { rear[1], rear[3], 0.82 }, { rear[1] + 1.3, rear[3] + 0.25, 0.5 }, { rear[1] + 0.8, rear[3] + 1.0, 0.45 } }, 16)
+        plate(P, loop, V(0, dropY * s, 0), V(1, 0, 0), V(0, 0, 1), 0.34, { smooth = true })
+    end
+    do
+        -- the bridge between the seat stays, over the tyre
+        local l, r = sstay(1), sstay(-1)
+        sweep(P, { l[5], r[5] }, 0.28, 12, { capStart = false, capEnd = false })
+    end
+    axleParts(M, "frame", rear, dropY + 0.25, 0.28)
+    plate(Bk, circleHull({ { rear[1], rear[3], 0.55 }, { rear[1] - 0.2, rear[3] - 0.95, 0.42 } }, 12), V(0, -dropY - 0.24, 0), V(1, 0, 0), V(0, 0, 1), 0.14)
+
+    ------------------------------------------------------------------
+    -- THE DROPPER POST AND THE SADDLE
+    ------------------------------------------------------------------
+    do
+        local seal = add(stTop, mul(stDir, 1.5))
+        sweep(Bk, { sub(stTop, mul(stDir, 2.0)), seal }, 0.62, 18, { capStart = false })
+        lathe(Bk, { { 0.5, -0.1, true }, { 0.74, -0.05 }, { 0.76, 0.35 }, { 0.6, 0.5, true }, { 0.5, 0.5, true } }, seal, stDir, 20)
+        sweep(Al, { seal, postTop }, 0.5, 18, { capStart = false })
+        local hd = add(postTop, mul(stDir, 0.2))
+        box(Bk, add(hd, V(0, 0, 0.25)), V(1.0, 0, 0), V(0, 0.55, 0), V(0, 0, 0.22))
+        for _, x in ipairs({ 0.7, -0.7 }) do capScrew(Cd, add(hd, V(x, 0, 0.47)), V(0, 0, 1), 0.13, 0.1) end
+        for _, s in ipairs({ 1, -1 }) do
+            sweep(M:bucket("frame", "steel"), spline({ V(sit[1] - 3.0, 1.15 * s, sit[3] - 1.0), V(hd[1] - 1.5, 0.75 * s, hd[3] + 0.5),
+                V(hd[1] + 1.5, 0.75 * s, hd[3] + 0.5), V(sit[1] + 5.2, 0.4 * s, sit[3] - 0.9) }, 4), 0.11, 8)
+        end
+        saddle(M:bucket("frame", "seat"), sit, { back = 3.8, front = 6.6, h = 1.3, kick = 0.1, drop = 0.35,
+            w = function(t)
+                if t < 0.08 then return 2.7 * sqrt(max(0.02, t / 0.08)) end
+                if t < 0.36 then return 2.8 - 0.25 * (t - 0.08) / 0.28 end
+                local w2 = 2.55 - 1.95 * min(1, (t - 0.36) / 0.55) ^ 0.8
+                if t > 0.95 then w2 = w2 * sqrt(max(0.05, (1 - t) / 0.05)) end
+                return w2
+            end })
+    end
+
+    ------------------------------------------------------------------
+    -- DRIVETRAIN: one ring, eight cogs, a long cage
+    ------------------------------------------------------------------
+    local ringT = 32
+    local ringPR = pitchRadius(ringT)
+    local cogs = { 34, 27, 21, 18, 15, 13, 11, 10 }
+    local onCog = 4                                       -- the gear it is spawned in
+    local cogY = cassette(M, "wheelR", cogs, -1.42, 0.16)
+    local chainY = cogY(onCog)
+    local up = V(rear[1] - 0.3, chainY, rear[3] - pitchRadius(cogs[1]) - pitchRadius(11) - 0.3)
+    local lo = V(up[1] + 0.8, chainY, up[3] - 3.1)
+    derailleur(M, "frame", V(rear[1] - 0.2, -dropY - 0.3, rear[3] - 0.95), up, lo, chainY)
+    chainLinks(M:bucket("frame", "steel", true), chainPath({ { bb[1], bb[3], ringPR, 1 }, { rear[1], rear[3], pitchRadius(cogs[onCog]), 1 },
+                                 { up[1], up[3], pitchRadius(11), -1 }, { lo[1], lo[3], pitchRadius(11), 1 } }), chainY)
+    -- rear brake: on the left seat stay, its hose up the stay's back, off the rider's calf, and
+    -- under the top tube
+    do
+        local ang = math.rad(112)
+        local cc = caliper(M, "frame", rear, rotor, hubR - 0.12, ang, false)
+        local pm = add(rear, mul(V(cos(ang), 0, sin(ang)), rotor - 0.2))
+        local stay = sstay(1)[15]
+        box(Bk, lerp(V(pm[1], hubR + 0.35, pm[3]), stay, 0.45), mul(norm(sub(stay, V(pm[1], stay[2], pm[3]))), 1.0), V(0, 0.16, 0), V(-0.2, 0, 0.4))
+        local ss = sstay(1)
+        sweep(FD, spline({ add(cc, V(0.2, 0.75, 0.45)), add(ss[14], V(-0.3, 0.35, 0.4)), add(ss[9], V(-0.35, 0, 0.35)), add(ss[5], V(-0.2, 0.1, 0.45)),
+                           add(ttPts[#ttPts - 2], V(0, 0.45, -0.75)) }, 6), 0.1, 6)
+    end
+
+    ------------------------------------------------------------------
+    -- FORK: a single crown and stanchions (steer); lowers slide
+    ------------------------------------------------------------------
+    local FB = M:bucket("fork", "black")
+    local FA = M:bucket("fork", "alloy")
+    local sealD = R + 1.6                                 -- along the legs from the axle, the lowers' seals
+    do
+        sweep(FB, { crSt, add(stemBase, mul(u, 0.5)) }, 0.58, 18, { capStart = false, capEnd = false })
+        -- the crown: a forging from the steerer out to both legs
+        local fr = {}
+        for i = 0, 3 do fr[#fr + 1] = { add(crSt, mul(u, (i / 3 - 0.5) * 1.1)), fwdP, Y } end
+        local loop = circleHull({ { 0, 0, 1.0 }, { off, legY, 1.0 }, { off, -legY, 1.0 } }, 18)
+        ext(FB, fr, function(i)
+            if i > 1 and i < 4 then return loop end
+            local out = {}
+            for j, q in ipairs(loop) do out[j] = { q[1] * 0.95, q[2] * 0.97 } end
+            return out
+        end)
+        for _, s in ipairs({ 1, -1 }) do
+            local top = add(add(crLeg, mul(u, 0.6)), V(0, legY * s, 0))
+            sweep(FA, { add(add(front, mul(u, sealD - 1.5)), V(0, legY * s, 0)), top }, 0.68, 22, { capStart = false })
+            lathe(FB, { { 0, 0, true }, { 0.66, 0, true }, { 0.6, 0.18 }, { 0, 0.22, true } }, top, u, 18)
+            -- the damper's knob on the right leg, the air valve's cap on the left
+            lathe(M:bucket("fork", s < 0 and "redlens" or "chrome", true),
+                  { { 0, 0, true }, { 0.34, 0, true }, { 0.32, 0.26, true }, { 0, 0.28, true } }, add(top, mul(u, 0.18)), u, 14)
+        end
+    end
+    do
+        local LB = M:bucket("forkLower", "black")
+        local LR = M:bucket("forkLower", "rubber")
+        for _, s in ipairs({ 1, -1 }) do
+            local o = add(front, V(0, legY * s, 0))
+            lathe(LB, { { 0, -0.85, true }, { 0.68, -0.85, true }, { 0.88, -0.55 }, { 0.92, 0.2 }, { 0.88, 3.0 }, { 0.86, sealD - 1.6 },
+                        { 0.93, sealD - 0.8 }, { 0.93, sealD - 0.2, true }, { 0.75, sealD - 0.15, true }, { 0, sealD - 0.15, true } }, o, u, 24)
+            lathe(LR, { { 0.68, 0, true }, { 0.9, 0, true }, { 0.84, 0.25 }, { 0.7, 0.35, true } }, add(o, mul(u, sealD - 0.18)), u, 22)
+            lathe(LB, { { 0, -0.5, true }, { 0.76, -0.5, true }, { 0.8, -0.3 }, { 0.8, 0.3 }, { 0.76, 0.5, true }, { 0, 0.5, true } },
+                  V(front[1], (legY - 0.1) * s, front[3]), Y, 20)
+        end
+        -- the arch over the tyre, in front
+        local arch = {}
+        for i = 0, 14 do
+            local y = (i / 7 - 1) * legY
+            local e = 1 - (y / legY) ^ 2
+            arch[#arch + 1] = add(add(front, mul(u, sealD - 1.6 + 1.25 * e)), add(mul(fwdP, 0.55 + 0.75 * e), V(0, y, 0)))
+        end
+        rrTube(LB, arch, function(t) return 0.46 + 0.1 * sin(t * pi) end, 0.36, 0.25, 16, u)
+        axleParts(M, "forkLower", front, legY + 0.55, 0.3)
+        -- the front caliper, behind the left leg, and its hose
+        local a = atan2(u[3] * 0.85 - fwdP[3] * 0.55, u[1] * 0.85 - fwdP[1] * 0.55)
+        local cc = caliper(M, "forkLower", front, rotor, hubF - 0.12, a, false)
+        local pm = add(front, mul(V(cos(a), 0, sin(a)), rotor + 0.1))
+        box(LB, V(pm[1], legY - 0.3, pm[3]), mul(norm(V(-sin(a), 0, cos(a))), 0.8), V(0, 0.35, 0), mul(V(cos(a), 0, sin(a)), 0.3))
+        sweep(M:bucket("forkLower", "black", true), spline({ add(cc, V(0, 0.72, 0.3)), add(add(front, mul(u, 7)), add(mul(fwdP, -1.25), V(0, legY - 0.3, 0))),
+            add(add(front, mul(u, sealD - 0.8)), add(mul(fwdP, -1.05), V(0, legY - 0.2, 0))) }, 6), 0.1, 6)
+    end
+
+    ------------------------------------------------------------------
+    -- BARS: a 45 mm stem, 780 mm risers, lock-on grips, levers, the shifter on the
+    -- right and the dropper's lever on the left
+    ------------------------------------------------------------------
+    local gripR, gripL, bellAt
+    local clamp = add(stemBase, add(mul(fwdP, 1.85), V(0, 0, 0.15)))
+    do
+        local BB = M:bucket("bars", "black")
+        local BCd = M:bucket("bars", "chrome", true)
+        local BA = M:bucket("bars", "alloy")
+        lathe(BB, { { 0, -0.75, true }, { 0.82, -0.75, true }, { 0.86, -0.6 }, { 0.86, 0.6 }, { 0.82, 0.75, true }, { 0, 0.75, true } }, stemBase, u, 22)
+        -- the top cap on its bolt, the spacers under the stem
+        lathe(BB, { { 0, 0, true }, { 0.72, 0, true }, { 0.68, 0.16 }, { 0, 0.2, true } }, add(stemBase, mul(u, 0.76)), u, 18)
+        capScrew(BCd, add(stemBase, mul(u, 0.94)), u, 0.2, 0.08)
+        lathe(BB, { { 0.5, 0, true }, { 0.8, 0, true }, { 0.8, 0.2, true }, { 0.5, 0.2, true } }, sub(stemBase, mul(u, 1.0)), u, 20)
+        rrTube(BB, { add(stemBase, mul(fwdP, 0.3)), sub(clamp, mul(fwdP, 0.2)) }, 0.62, 0.8, 0.35, 18, u)
+        lathe(BB, { { 0, -1.05, true }, { 0.74, -1.05, true }, { 0.78, -0.92 }, { 0.78, 0.92 }, { 0.74, 1.05, true }, { 0, 1.05, true } }, clamp, Y, 22)
+        for _, s in ipairs({ 1, -1 }) do
+            for _, zz in ipairs({ 0.42, -0.42 }) do capScrew(BCd, add(clamp, add(mul(fwdP, 0.74), add(V(0, 0.68 * s, 0), mul(u, zz)))), fwdP, 0.12, 0.09) end
+        end
+        local rise = 1.9
+        local gz = clamp[3] + rise
+        local function side(s)
+            return { clamp, add(clamp, V(0, 1.5 * s, 0)), add(clamp, V(-0.03, 3.2 * s, 0.15)), add(clamp, V(-0.2, 5.2 * s, rise - 0.4)),
+                     V(clamp[1] - 0.3, 6.8 * s, gz), V(clamp[1] - 0.7, 10.7 * s, gz + 0.12), V(clamp[1] - 1.25, 15.35 * s, gz + 0.26) }
+        end
+        local L, Rr = side(1), side(-1)
+        local all = {}
+        for i = #Rr, 2, -1 do all[#all + 1] = Rr[i] end
+        for i = 1, #L do all[#all + 1] = L[i] end
+        sweep(BB, spline(all, 6), function(t)
+            local e = abs(t * 2 - 1)
+            return 0.44 + 0.2 * max(0, 1 - e / 0.28)
+        end, 16)
+        for _, s in ipairs({ 1, -1 }) do
+            local sd = side(s)
+            local d = norm(sub(sd[7], sd[6]))
+            local g0, g1 = sd[6], add(sd[7], mul(d, 0.05))
+            lockGrip(M, "bars", g0, g1, "black")
+            local g = { A = add(g0, mul(d, 0.3)), B = sub(g1, mul(d, 0.2)) }
+            if s < 0 then gripR = g else gripL = g end
+            local la = sub(g0, mul(d, 0.55))
+            brakeLever(M, "bars", la, d, V(1, 0, 0), 3.0)
+            local pod = sub(la, mul(d, 1.0))
+            lathe(BB, { { 0.44, -0.2, true }, { 0.58, -0.2, true }, { 0.58, 0.2, true }, { 0.44, 0.2, true } }, pod, d, 14)
+            if s < 0 then
+                box(BB, add(pod, V(0.2, 0, -0.75)), V(0.68, 0, 0.1), V(0, 0.32, 0), V(-0.1, 0, 0.42))
+                sweep(BA, { add(pod, V(0.4, -0.1, -1.1)), add(pod, V(1.2, -0.3, -1.25)) }, function() return 0.25, 0.07 end, 8, { up = V(0, 0, 1) })
+            else
+                -- the dropper's lever: one paddle under the bar, to the thumb
+                box(BB, add(pod, V(0.05, 0, -0.62)), V(0.3, 0, 0), V(0, 0.2, 0), V(0, 0, 0.25))
+                sweep(BA, spline({ add(pod, V(0.1, 0, -0.8)), add(pod, V(-0.5, 0.35, -0.95)), add(pod, V(-1.0, 1.0, -0.95)) }, 4), function() return 0.3, 0.08 end, 8, { up = V(0, 0, 1) })
+                bellAt = sub(la, mul(d, 1.75))
+            end
+            -- the hose from the lever, looping down in front to the frame
+            local mc = add(la, V(1.0, 0, 0.15))
+            sweep(M:bucket("bars", "black", true), spline({ add(mc, V(0.4, 0, -0.2)), add(mc, V(1.9, -1.6 * s, -2.2)),
+                add(clamp, V(1.7, 1.9 * s, -3.0)), add(headB, V(1.5, 1.0 * s, 0.4)) }, 6), 0.1, 6)
+        end
+    end
+    local bellPivot, bellAxis = G.parts.bell(M, "bars", "bellLever", bellAt, V(0, 1, 0), V(0, 0, 1), V(-1, 0, 0))
+
+    ------------------------------------------------------------------
+    -- WHEELS, CRANKS, PEDALS
+    ------------------------------------------------------------------
+    local RD = G.WheelDims(R, { width = 2.35, rimW = 1.25 })
+    G.parts.wheel(M, "wheelF", RD, { tread = "knobby", wall = "rubber", rim = "black", spokes = 32, cross = 3,
+        spokeR = 0.045, hubHalf = hubF, hubRole = "black", disc = rotor })
+    G.parts.wheel(M, "wheelR", RD, { rear = true, cog = false, tread = "knobby", wall = "rubber", rim = "black",
+        spokes = 32, cross = 3, spokeR = 0.045, hubHalf = hubR, hubRole = "black", disc = rotor })
+    local crankL, pedalY = 6.8, 5.3
+    cranks(M, bb, { root = 2.25, tip = 2.7, len = crankL, pedalIn = pedalY - 1.95, chainY = chainY, teeth = ringT, role = "black", ringRole = "black" })
+    flatPedal(M, "pedal", "black", 3.9, 3.8, 0.5, true)
+
+    M.layout = {
+        k = k, steer = u,
+        headT = headT, headB = headB, stemTop = add(stemBase, mul(u, 0.6)),
+        rear = rear, front = front, bb = bb,
+        crank = crankL, pedalY = pedalY,
+        gripR = gripR, gripL = gripL,
+        bellPivot = bellPivot, bellAxis = bellAxis,
+        forkSlide = travel,
+        stand = add(bb, V(-3.5, 1.7, 0)),
     }
     return M
 end)

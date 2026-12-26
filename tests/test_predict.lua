@@ -198,6 +198,32 @@ T.test("probe: finishes after n trials and summarises min / median / max in ms",
     T.near(P.Summary({ 0.1, 0.3 }).median, 200, 1e-9, "even count: the mean of the middle two")
 end)
 
+T.test("probe: bmx_latency_probe wants a rider, then starts the trials it was asked for (1 to 30)", function()
+    local sv, world = F.server()
+    local cl = F.client(world)
+    local E = cl.env
+    local P = E.BMX.Predict
+    local said = {}
+    E.print = function(...) said[#said + 1] = tostring((...)) end
+    local me = cl:player("Human")
+    cl.localPlayer = me
+    cl:command("bmx_latency_probe", me, "3")
+    T.eq(P.probe, nil, "on foot: no probe")
+    T.ok(said[#said]:find("get on a bike"), "and it says why: " .. said[#said])
+    local cb = cl:clientEntity("bmx_base")
+    local pod = cl.makeEntity("prop_vehicle_prisoner_pod")
+    pod:SetParent(cb)
+    cb:SetPod(pod)
+    me._vehicle = pod
+    cb:SetDriver(me)
+    for arg, n in pairs({ ["3"] = 3, ["500"] = 30, ["0"] = 1, ["nonsense"] = 5 }) do
+        P.probe, P.probeShown = nil, nil
+        cl:command("bmx_latency_probe", me, arg)
+        T.ok(P.probe and P.probeShown, arg .. ": both leans are timed")
+        T.ok(said[#said]:find(n .. " trials", 1, true), arg .. " runs " .. n .. ": " .. said[#said])
+    end
+end)
+
 --------------------------------------------------------------------------
 -- Lag compensation
 --------------------------------------------------------------------------

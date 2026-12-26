@@ -24,6 +24,7 @@
         default   what the convar is created with
         min, max  the range for int and float (both required)
         choices   the allowed values for a choice
+        names     what the menu calls them, by value; without it, the value
         maxLen    the longest a string may be
         decimals  how many places a float slider shows (menu only)
         scope     "client" (each player's own, saved by the engine) or
@@ -151,11 +152,11 @@ function S.Coerce(row, v)
     if kind == "bool" then
         if v == true or v == 1 or v == "1" or v == "true" then return true end
         if v == false or v == 0 or v == "0" or v == "false" then return false end
-        return nil, "not a yes or no"
+        return nil, BMX.L("not a yes or no")
     elseif kind == "int" or kind == "float" then
         local n = tonumber(v)
         if not n or n ~= n or n == math.huge or n == -math.huge then
-            return nil, "not a number"
+            return nil, BMX.L("not a number")
         end
         if kind == "int" then n = math.floor(n + 0.5) end
         return math.max(row.min, math.min(row.max, n))
@@ -164,9 +165,9 @@ function S.Coerce(row, v)
         for _, c in ipairs(row.choices) do
             if c == s then return c end
         end
-        return nil, "one of " .. table.concat(row.choices, ", ")
+        return nil, BMX.L("one of %s", table.concat(row.choices, ", "))
     else
-        if v == nil or istable(v) then return nil, "not text" end
+        if v == nil or istable(v) then return nil, BMX.L("not text") end
         local s = tostring(v)
         s = string.gsub(s, "[%c\"\\]", "")       -- no control characters, quotes or slashes
         return string.sub(s, 1, row.maxLen)
@@ -254,12 +255,23 @@ client{ name = "bmx_replay_fov", kind = "float", default = 112, min = 80, max = 
     category = "camera", label = "Fisheye replay FOV",
     help = "How wide the 'filmer follow' replay camera sees. Wider looks more like a fisheye skate video." }
 
+client{ name = "bmx_effects", kind = "bool", default = true, category = "hud",
+    label = "Riding effects",
+    help = "Tyre marks, dust, landing puffs, and the sparks of a grind or a crash. Off draws none of them, which is lighter on an old PC." }
 client{ name = "bmx_hud", kind = "bool", default = true, category = "hud",
     label = "Show the rider HUD",
     help = "The speedometer, trick names, score and combo while you ride." }
+client{ name = "bmx_trick_hud", kind = "bool", default = true, category = "hud",
+    label = "Trick names and combo strip",
+    help = "The tricks you land and the combo as it builds: a chip for each trick, what it is worth and its multiplier, and the time left to link the next one." }
 client{ name = "bmx_units", kind = "choice", default = "kmh", choices = { "kmh", "mph", "ups" },
     category = "hud", label = "Speed units",
     help = "What the speedometer counts in: kmh (kilometres an hour), mph (miles an hour) or ups (the game's own units a second)." }
+
+client{ name = "bmx_language", kind = "choice", default = "auto", choices = { "auto", "en", "zh-cn" },
+    names = { auto = "Same as the game", en = "English", ["zh-cn"] = "简体中文 (zh-CN)" },
+    category = "hud", label = "Language",
+    help = "What BMX's menus, HUD and messages are written in: the language your game is set to, or one you pick here. What has not been translated is in English." }
 
 client{ name = "bmx_stick_deadzone", kind = "float", default = 0.1, min = 0, max = 0.9, decimals = 2,
     category = "rider", label = "Gamepad stick deadzone",
@@ -314,6 +326,9 @@ client{ name = "bmx_color_default", kind = "string", default = "red", maxLen = 2
 client{ name = "bmx_bike_model", kind = "bool", default = true, category = "advanced",
     label = "Detailed bike model",
     help = "Draw bikes as the detailed model. Off draws the simple bike made of shapes, which is lighter on an old PC." }
+client{ name = "bmx_lettering", kind = "bool", default = true, category = "advanced",
+    label = "Frame graphics and tyre lettering",
+    help = "Draw the names and stripes on the frames and the lettering on the tyres. Off leaves them plain, which is a little lighter on an old PC." }
 client{ name = "bmx_bike_build_ms", kind = "float", default = 4, min = 0.5, max = 50, decimals = 1,
     category = "advanced", label = "Bike model build time",
     help = "Milliseconds a frame spent building the detailed bike the first time one is seen. Higher builds it sooner, with a bigger hitch." }
@@ -322,15 +337,21 @@ client{ name = "bmx_predict", kind = "bool", default = false, category = "advanc
     help = "On a server with ping, your bike's lean and steering are drawn a moment ahead of what the network has told you, so it answers your keys sooner. Only your own bike, only the picture: the server still decides. Off draws exactly what the server sent." }
 client{ name = "bmx_lod_scale", kind = "float", default = 1, min = 0, max = 4, decimals = 1,
     category = "advanced", label = "Bike detail distance",
-    help = "How far away bikes keep full detail. 1 is normal, 2 is twice as far, 0 always draws every part." }
+    help = "How far away bikes and park pieces keep full detail. 1 is normal, 2 is twice as far, 0 always draws every part." }
+client{ name = "bmx_park_detail", kind = "bool", default = true, category = "world",
+    label = "Detailed park pieces",
+    help = "Ramps, ledges and rails show what they are built of: sheets of ply, screws, frames, joints and worn edges. Off draws them in plain colours, which is lighter on an old PC." }
 client{ name = "bmx_debug", kind = "bool", default = false, category = "advanced",
     label = "Tuning overlay",
     help = "Draw the bike's inner workings (wheel forces, lean, grip) over your view. Only useful if you are tuning the bike." }
 
 -- ---- Sound (client) ------------------------------------------------------
+client{ name = "bmx_trick_sounds", kind = "bool", default = true, category = "sound",
+    label = "Trick and combo sounds",
+    help = "A short sound when a trick lands, when a combo is banked and when one is lost. Only you hear them, at the ride sounds volume." }
 client{ name = "bmx_vol_ride", kind = "float", default = 1, min = 0, max = 1, decimals = 2,
     category = "sound", label = "Ride sounds volume",
-    help = "How loud the tyres, skids and the freewheel tick are for you. 0 mutes them." }
+    help = "How loud wheels, skids, grinds, the freewheel and engines are for you. 0 mutes them." }
 client{ name = "bmx_vol_wind", kind = "float", default = 1, min = 0, max = 1, decimals = 2,
     category = "sound", label = "Wind volume",
     help = "How loud the wind whoosh is as you speed up. 0 mutes it." }

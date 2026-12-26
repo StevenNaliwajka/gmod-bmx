@@ -19,6 +19,7 @@
         speed, and the striding leg swung back on its stroke. Nobody has watched this on a
         real model: every angle is a number in a table below.
       * THE SPARKS of a grind, off both boots, and the balance meter of one.
+      * THE SOUNDS of everyone's wheels, brake and grind (S.LoopVolumes, below).
       * THE PREDICTION of the local skater's own movement (below): the shared step in the
         engine's SetupMove, its state kept per command for the engine's replays, the rail
         taken over as the server takes it over, on and off at the weapon switch.
@@ -686,14 +687,102 @@ hook.Add("PostPlayerDraw", "BMX.Skates.Draw", function(ply)
 end)
 
 --------------------------------------------------------------------------
--- SPARKS, off both boots while grinding, and the balance meter of a grind.
+-- SPARKS AND SOUND, in one walk over the players, and the balance meter of a grind.
 --------------------------------------------------------------------------
 local emitters = {}
 
+--------------------------------------------------------------------------
+-- WHAT A SKATER SOUNDS LIKE, everyone's: the wheels rolling, the brake, the grind.
+-- States, so they are made here from what is networked (BMXSkateFlags and the player's
+-- own velocity); the stride's push, the landing and the bail are events, and the
+-- server's (sv_skates.lua).
+--
+-- S.LoopVolumes is pure: speed (u/s) and flags in, three volumes out, 0 to 1 of each
+-- sound's own. The roll comes in over the first walking pace, as a board's does. A
+-- brake is wheels held across the way they roll (the T-stop) or the heel pad, softer.
+--------------------------------------------------------------------------
+local band = bit.band
+
+function S.LoopVolumes(speed, flags)
+    local F = S.Flag
+    if band(flags, F.grind) ~= 0 then return 0, 0, 1 end        -- the wheels hang clear
+    if band(flags, F.ground) == 0 or speed <= 12 then return 0, 0, 0 end
+    local brake = band(flags, F.brake) ~= 0 and 0.75 or band(flags, F.heel) ~= 0 and 0.45 or 0
+    -- The brake fades out with the speed it has left, not at a threshold.
+    return min(1, speed / 160), brake * min(1, speed / 90), 0
+end
+
+-- YOUR OWN WHEELS ARE AT YOUR EARS: a player's sounds come from the player, where a
+-- board's come from the ground under the camera. At one volume your skates measured 7 dB
+-- over the skateboard and over a dirt bike's engine (in the game, 2026-12-25).
+S.OWN_VOLUME = 0.35
+
+local heard = {}           -- player -> their loops (cl_sound.lua's state for a vehicle)
+S.Heard = heard
+local LOOKS = 4            -- how often a grind asks what it is on before settling for steel
+
+local function silence(ply)
+    if not heard[ply] then return end
+    BMX.StopLoops(heard[ply])
+    heard[ply] = nil
+end
+
+-- What the rail is made of, asked once the boots are on it: cl_grind.lua's own way.
+local function grindKey(ply, st, now)
+    if st.key and (st.sure or st.looks >= LOOKS or now < st.lookAt) then return st.key end
+    st.key, st.sure = BMX.GrindSoundAt(ply:GetPos(), ply)
+    st.looks, st.lookAt = (st.looks or 0) + 1, now + 0.12
+    return st.key
+end
+
+local function skaterSounds(ply, now)
+    local vRide = BMX.VolRide()
+    if vRide <= 0 or not BMX.SoundsOn() then silence(ply) return end
+    if ply == LocalPlayer() then vRide = vRide * S.OWN_VOLUME end
+    local v = ply:GetVelocity()
+    local speed = math.sqrt(v.x * v.x + v.y * v.y)
+    local roll, brake, grind = S.LoopVolumes(speed, ply:GetNWInt("BMXSkateFlags", 0))
+    local st = heard[ply]
+    if not st then
+        -- Standing still since they came into view: nothing to make, or to stop.
+        if roll + brake + grind <= 0 then return end
+        st = {}
+        heard[ply] = st
+    end
+    local frac = min(1, speed / BMX.SoundSpeedRefs.roll)
+    local snd, drive = BMX.Sounds, BMX.DriveLoop
+    local R = snd.roll_wheel
+    drive(ply, st, "roll_wheel", roll * R.vol * vRide, Lerp(frac, R.pitch[1], R.pitch[2]), 0.08, 0.15)
+    -- Small hard wheels, so a skater's brake is the tyre's note a good way up.
+    local K = snd.skid
+    drive(ply, st, "skid", brake * K.vol * vRide, 1.35 * Lerp(frac, K.pitch[1], K.pitch[2]), 0.05, 0.1)
+    local on = grind > 0 and grindKey(ply, st, now) or nil
+    if not on then st.key, st.sure, st.looks = nil, nil, nil end
+    -- Two plates and no weight of a bike on them: lighter, higher.
+    local G = snd.grind
+    drive(ply, st, "grind", on == "grind" and 0.8 * G.vol * vRide or nil,
+        1.12 * Lerp(frac, G.pitch[1], G.pitch[2]), 0.05, 0.08)
+    G = snd.grind_ledge
+    drive(ply, st, "grind_ledge", on == "grind_ledge" and 0.8 * G.vol * vRide or nil,
+        1.12 * Lerp(frac, G.pitch[1], G.pitch[2]), 0.05, 0.08)
+end
+
+hook.Add("ShutDown", "BMX.Skates.SoundStop", function()
+    for ply in pairs(heard) do silence(ply) end
+end)
+
 hook.Add("Think", "BMX.Skates.Sparks", function()
+    local now = CurTime()
     for _, ply in ipairs(player.GetAll()) do
+        -- The loops stop at once with the skates off, dead, or out of sight.
+        if wearing(ply) and ply:Alive() and not (ply.IsDormant and ply:IsDormant()) then
+            skaterSounds(ply, now)
+        else
+            silence(ply)
+        end
         -- Not one out of sight (dormant: its grind flag and position are stale).
-        if wearing(ply) and not (ply.IsDormant and ply:IsDormant()) and ply:GetNWInt("BMXSkateGrind", 0) > 0 then
+        if wearing(ply) and not (ply.IsDormant and ply:IsDormant()) and ply:GetNWInt("BMXSkateGrind", 0) > 0
+            and BMX.Effects.On() then
             local em = emitters[ply]
             if not em then em = ParticleEmitter(ply:GetPos()) emitters[ply] = em end
             if em then
@@ -731,6 +820,9 @@ hook.Add("Think", "BMX.Skates.Sparks", function()
             emitters[ply] = nil
         end
     end
+    for ply in pairs(heard) do
+        if not IsValid(ply) then silence(ply) end
+    end
 end)
 
 hook.Add("HUDPaint", "BMX.Skates.HUD", function()
@@ -745,11 +837,11 @@ hook.Add("HUDPaint", "BMX.Skates.HUD", function()
         draw.RoundedBox(4, x + w * 0.17, y, w * 0.66, h, Color(60, 120, 60, 120))
         local px, col = B.MeterLayout(ply:GetNWFloat("BMXSkateMeter", 0), w)
         draw.RoundedBox(3, x + px - 3, y - 3, 6, h + 6, col)
-        draw.SimpleText("BALANCE  A / D", "BMX.Small", sw * 0.5, y + h + 6, Color(255, 255, 255, 220),
+        draw.SimpleText(BMX.L("BALANCE  A / D"), "BMX.Small", sw * 0.5, y + h + 6, Color(255, 255, 255, 220),
             TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
     end
     local v = ply:GetVelocity()
     local mph = math.sqrt(v.x * v.x + v.y * v.y) / 17.6          -- 1 mph is ~17.6 u/s
-    draw.SimpleText(string.format("%d mph", math.Round(mph)), "BMX.Small", sw - 28 - 125, sh - 34 - 96 - 22,
+    draw.SimpleText(BMX.L("%d mph", math.Round(mph)), "BMX.Small", sw - 28 - 125, sh - 34 - 96 - 22,
         Color(255, 255, 255, 230), TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
 end)

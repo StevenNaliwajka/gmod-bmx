@@ -1,5 +1,9 @@
 # G01 -- The bike's details follow its moving parts
 
+> **Shipped in 1.2.0** (Workshop, 2026-10-08) and in every version since; its headless cases run
+> green in CI on each push. The notes below are from the day it was built: "not merged", "not run"
+> and "nobody has seen it" were true then. What changed later is in `CHANGELOG.md`.
+
 **Competitor:** [#1](https://github.com/luttje/gmod-bicycle/issues/1) (closed):
 the right brake cable on the handlebar came loose when steering. It's a
 skinned-model bug: one vertex group was weighted to the frame bone instead of

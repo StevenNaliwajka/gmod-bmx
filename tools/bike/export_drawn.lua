@@ -1,17 +1,69 @@
--- Export the things the addon draws in code from BMX.Draw primitives (tubes,
--- rings, boxes, balls), in tools/bike/export.lua's format, for
--- tools/bike/showcase.py. Each runs its own drawing code against a BMX.Draw that
--- records the primitives instead of drawing them; each primitive becomes triangles.
+-- Export the things the addon draws beside its vehicles, in tools/bike/export.lua's
+-- format, for tools/bike/showcase.py. The rack is drawn from BMX.Draw primitives
+-- (tubes, rings, boxes, balls): its own drawing code is run against a BMX.Draw that
+-- records them instead of drawing them, and each becomes triangles. The lock is a built
+-- model, put where the client puts it.
 --
 --   lua5.1 tools/bike/export_drawn.lua rack [loaded 0-2] > rack.txt
 --        the bike rack (entities/bmx_bike_rack/cl_init.lua), a model of its own
---   lua5.1 tools/bike/export_drawn.lua lock > lock.txt
---        the bike lock's chain and padlock (BMX.DrawLock, bmx/cl_oddbikes.lua) on
---        the stock BMX, in the bike's space: no L line, so it appends to a bike
---        export (cat bmx.txt lock.txt > bmx_locked.txt)
+--   lua5.1 tools/bike/export_drawn.lua lock [vehicle id] > lock.txt
+--        the bike lock (cl_geo_odd.lua's "ulock") where bmx/cl_lock.lua puts it on a
+--        locked vehicle (the stock BMX unless another is named), in the vehicle's own
+--        space: no L line, so it appends to a vehicle's export
+--        (cat bmx.txt lock.txt > bmx_locked.txt)
+--   lua5.1 tools/bike/export_drawn.lua kiosk > kiosk.txt
+--        the bike rental kiosk (cl_geo_kiosk.lua) in its own paints, without what is
+--        written on it (that is 2D: cl_kiosk.lua)
+--   lua5.1 tools/bike/export_drawn.lua lock alone > lock.txt
+--        the lock by itself, standing on its crossbar
 local here = (arg and arg[0] or "tools/bike/export_drawn.lua"):match("^(.*)/[^/]*$") or "."
 local root = here .. "/../.."
 local what = arg and arg[1] or "rack"
+
+if what == "lock" or what == "kiosk" then
+    -- The real client code, booted on the offline suite's shim: BMX.LockPlace says where a
+    -- lock goes, BMX.Kiosk.Colors what the kiosk is painted.
+    package.path = root .. "/tests/?.lua;" .. package.path
+    require("lib.gmod").ROOT = root
+    local F = require("lib.fixture")
+    local _, world = F.server()
+    local E = F.client(world).env
+    local B = E.BMX
+    local id = arg[2] or "stock"
+    local o, across, legs = E.Vector(0, 0, 0), E.Vector(0, 1, 0), E.Vector(0, 0, 1)
+    if what == "kiosk" then
+        o = E.Vector(0, 0, -B.BikeGeo.Kiosk.floor)       -- (its origin is its middle: stood on the floor)
+        io.write("L 1 0 0 1\n")
+    elseif id ~= "alone" then
+        local def = assert(B.Vehicles[id], "no vehicle called " .. id)
+        o, across, legs = B.LockPlace(def, B.ConfigFor(def))
+    else
+        io.write("L 1 0 0 1\n")
+    end
+    local ex = across:Cross(legs)
+    local function dir(x, y, z)
+        return ex.x * x + across.x * y + legs.x * z, ex.y * x + across.y * y + legs.y * z, ex.z * x + across.z * y + legs.z * z
+    end
+    local M = B.BikeGeo.Build({ kind = what == "kiosk" and "kiosk" or "ulock" })
+    local paints = what == "kiosk" and B.Kiosk.Colors or { lock = B.LockColor }
+    for g, c in pairs(paints) do        -- (its own paint, not that of the bike it is appended to)
+        io.write(string.format("C %s_paint %d %d %d\n", g, c.r, c.g, c.b))
+    end
+    local n = 0
+    for _, g in ipairs(M.order) do
+        for _, b in ipairs(M.groups[g]) do
+            io.write(string.format("B %s %s 0 %d\n", g, b.mat == "paint" and g .. "_paint" or b.mat, #b.f / 8))
+            for i = 1, #b.f, 8 do
+                local x, y, z = dir(b.f[i], b.f[i + 1], b.f[i + 2])
+                io.write(string.format("%.4f %.4f %.4f %.3f %.3f %.3f\n", o.x + x, o.y + y, o.z + z,
+                    dir(b.f[i + 3], b.f[i + 4], b.f[i + 5])))
+                n = n + 1
+            end
+        end
+    end
+    io.stderr:write(string.format("%s: %d triangles\n", what == "kiosk" and what or "lock on " .. id, n / 3))
+    return
+end
 
 -- Just enough of GMod for a drawer: vectors that add, scale and normalise.
 local V = {}
@@ -52,7 +104,6 @@ local function joint(p, dia, col) prims[#prims + 1] = { kind = "ball", p = p, d 
 BMX = { Draw = { COL = { part = COL_PART, chrome = COL_CHROME }, MAT = {},
                  tube = tube, ring = ring, solid = solid, joint = joint } }
 
-local emitL = true
 if what == "rack" then
     local loaded = tonumber(arg[2] or "0") or 0
     ENT = {}
@@ -62,23 +113,8 @@ if what == "rack" then
     function self:GetLoaded() return loaded end
     function self:GetCarried() return false end
     self:Draw()
-elseif what == "lock" then
-    -- BMX.DrawLock is defined in cl_oddbikes.lua among the other drawers; take just it.
-    local src = io.open(root .. "/lua/bmx/cl_oddbikes.lua"):read("*a")
-    local body = src:match("(function BMX%.DrawLock%(ent%).-\nend)\n")
-    assert(body, "BMX.DrawLock not found in cl_oddbikes.lua")
-    assert(loadstring(body))()
-    local ent = {}                               -- the stock BMX (sh_config.lua: 39 wheelbase, 10 radius)
-    function ent:Cfg() return { Wheel = { wheelbase = 39, radius = 10 } } end
-    function ent:GetForward() return Vector(1, 0, 0) end
-    function ent:GetUp() return Vector(0, 0, 1) end
-    function ent:GetRight() return Vector(0, -1, 0) end   -- Source's y is left
-    function ent:GetAngles() return Angle() end
-    function ent:LocalToWorld(v) return v end
-    BMX.DrawLock(ent)
-    emitL = false
 else
-    error("export_drawn.lua: rack or lock, not " .. tostring(what))
+    error("export_drawn.lua: rack, lock or kiosk, not " .. tostring(what))
 end
 
 -- A colour is a material: the part and chrome colours are the bikes' own roles.
@@ -159,7 +195,7 @@ for _, t in ipairs(prims) do
     end
 end
 
-if emitL then io.write("L 1 0 0 1\n") end
+io.write("L 1 0 0 1\n")
 for key, c in pairs(own) do io.write(string.format("C %s %d %d %d\n", key, c.r, c.g, c.b)) end
 for _, key in ipairs(order) do
     local B = buckets[key]

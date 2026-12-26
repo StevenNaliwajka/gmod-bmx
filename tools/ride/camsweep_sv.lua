@@ -184,7 +184,7 @@ SW.RUNS = {
     { id = "stock", pose = "nohander" }, { id = "cruiser" }, { id = "mini" }, { id = "road" },
     { id = "fixie" }, { id = "city", throttle = 0.3 }, { id = "unicycle", uni = true },
     { id = "penny", throttle = 0.3 }, { id = "tandem" }, { id = "dh" },
-    { id = "twinlink" }, { id = "fourbar" }, { id = "highpivot" },
+    { id = "twinlink" }, { id = "fourbar" }, { id = "highpivot" }, { id = "trail" },
     { id = "scooter" }, { id = "ebike", throttle = 0.2 }, { id = "emoto", throttle = 0.12, lean = 0.2 },
     { id = "dirtbike", throttle = 0.15, lean = 0.2, pose = "superman", boost = 260 },
     { id = "moped", throttle = 0.15, lean = 0.2 }, { id = "skateboard", board = true },

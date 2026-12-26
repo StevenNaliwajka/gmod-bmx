@@ -134,6 +134,15 @@ class Judge(unittest.TestCase):
         bad = run_of(camsweep=CAM, spawns=SPAWNS, features=FEAT.replace("11.86 ms/s", "17.00 ms/s"))
         self.assertEqual(failed(gate.judge(bad, self.base)), ["features 'riding stock': server ms/s"])
 
+    def test_a_slow_box_is_said_and_excuses_nothing(self):
+        slow = run_of(camsweep=CAM, spawns=SPAWNS,
+                      features=FEAT.replace("0.70 ms/s", "1.60 ms/s").replace("11.86 ms/s", "17.00 ms/s"))
+        rows = gate.judge(slow, self.base)
+        self.assertEqual(failed(rows), ["features 'riding stock': server ms/s"], "the failure stands")
+        self.assertEqual(len([r for r in rows if r[0].startswith("note:")]), 1)
+        self.assertEqual([r for r in gate.judge(run_of(camsweep=CAM, spawns=SPAWNS, features=FEAT), self.base)
+                          if r[0].startswith("note:")], [], "an ordinary box: no note")
+
     def test_a_vehicle_left_by_an_earlier_bench_fails_and_is_named(self):
         # 2026-11-11, the first whole gate run: the spawn bench left its skateboard ridden
         # round its circle, and every features scene measured it too.

@@ -57,6 +57,7 @@
 BMX = BMX or {}
 BMX.Replay = BMX.Replay or {}
 local R = BMX.Replay
+local L = BMX.L
 
 local cv_buf = CreateClientConVar("bmx_replay_buffer", "1", true, false,
     "Keep the last 30 seconds of you and nearby riders for bmx_replay.")
@@ -267,19 +268,19 @@ end
 function R.Decode(json)
     local d = util.JSONToTable(json or "")
     local STRIDE = type(d) == "table" and STRIDES[d.v]
-    if not STRIDE then return nil, "not a BMX replay (or a newer version)" end
-    if type(d.f) ~= "table" or #d.f < 2 or #d.f > R.MAX_FRAMES then return nil, "bad frame count" end
+    if not STRIDE then return nil, L("not a BMX replay (or a newer version)") end
+    if type(d.f) ~= "table" or #d.f < 2 or #d.f > R.MAX_FRAMES then return nil, L("bad frame count") end
     local frames = {}
     for i, row in ipairs(d.f) do
         local n = type(row) == "table" and row[2]
         if type(n) ~= "number" or n < 0 or n > R.MAX_ENTS or #row ~= 2 + n * STRIDE then
-            return nil, "damaged frame " .. i
+            return nil, L("damaged frame %d", i)
         end
         local fr = { t = row[1] / 1000, e = {} }
         for j = 0, n - 1 do
             local o = 2 + j * STRIDE
             for k = 1, STRIDE do
-                if type(row[o + k]) ~= "number" then return nil, "damaged frame " .. i end
+                if type(row[o + k]) ~= "number" then return nil, L("damaged frame %d", i) end
             end
             fr.e[j + 1] = { id = row[o + 1], x = row[o + 2] / 10, y = row[o + 3] / 10,
                 z = row[o + 4] / 10, p = row[o + 5] / 10, yw = row[o + 6] / 10,
@@ -305,16 +306,16 @@ function R.Pack(json)
 end
 
 function R.Unpack(blob)
-    if type(blob) ~= "string" then return nil, "empty" end
+    if type(blob) ~= "string" then return nil, L("empty") end
     local head, body = blob:sub(1, 6), blob:sub(7)
     if head == "BMXR0\n" then return body end
     if head == "BMXR1\n" then
-        if not util.Decompress then return nil, "this game cannot decompress replays" end
+        if not util.Decompress then return nil, L("this game cannot decompress replays") end
         local out = util.Decompress(body)
-        if not out then return nil, "the file is damaged" end
+        if not out then return nil, L("the file is damaged") end
         return out
     end
-    return nil, "not a BMX replay"
+    return nil, L("not a BMX replay")
 end
 
 local function cleanName(name)
@@ -324,7 +325,7 @@ end
 
 function R.Save(name, rep)
     name = cleanName(name)
-    if not name then return nil, "give it a name (letters, numbers, - and _)" end
+    if not name then return nil, L("give it a name (letters, numbers, - and _)") end
     file.CreateDir("bmx")
     file.CreateDir(R.DIR)
     local path = R.DIR .. "/" .. name .. ".txt"
@@ -334,9 +335,9 @@ end
 
 function R.LoadFile(name)
     name = cleanName(name)
-    if not name then return nil, "give it a name" end
+    if not name then return nil, L("give it a name") end
     local blob = file.Read(R.DIR .. "/" .. name .. ".txt", "DATA")
-    if not blob then return nil, "no replay called " .. name end
+    if not blob then return nil, L("no replay called %s", name) end
     local json, why = R.Unpack(blob)
     if not json then return nil, why end
     return R.Decode(json)
@@ -587,7 +588,7 @@ local function pickFixed(rep)
 end
 
 function R.Start(rep, mode)
-    if not rep or #rep.frames < 2 then say("nothing recorded yet: ride for a few seconds first") return end
+    if not rep or #rep.frames < 2 then say(L("nothing recorded yet: ride for a few seconds first")) return end
     R.Stop()
     local first = rep.frames[1].t
     pb = { rep = rep, t = first, t0 = first, t1 = rep.frames[#rep.frames].t,
@@ -596,8 +597,8 @@ function R.Start(rep, mode)
     pb.fixed = pickFixed(rep)
     pb.viewAng = Angle(12, rep.frames[1].e[1] and rep.frames[1].e[1].yw or 0, 0)
     if IsValid(LocalPlayer()) then LocalPlayer():SetEyeAngles(pb.viewAng) end
-    say("replay: P pause, arrows scrub and change speed, 1-4 cameras, " ..
-        (cv_key:GetInt() > 0 and "J" or "bmx_replay") .. " to stop")
+    say(L("replay: P pause, arrows scrub and change speed, 1-4 cameras, %s to stop",
+        cv_key:GetInt() > 0 and "J" or "bmx_replay"))
 end
 
 function R.Stop()
@@ -646,19 +647,18 @@ end)
 
 concommand.Add("bmx_replay_save", function(_, _, a)
     local rep = pb and pb.rep or R.Snapshot()
-    if not rep then say("nothing recorded yet") return end
+    if not rep then say(L("nothing recorded yet")) return end
     local name = a[1] or os.date("%Y%m%d_%H%M%S")
     local path, why = R.Save(name, rep)
-    if path then say("saved to data/" .. path .. " (give the file to a friend: it plays on " ..
-        rep.map .. ")") else say(why) end
+    if path then say(L("saved to data/%s (give the file to a friend: it plays on %s)", path, rep.map)) else say(why) end
 end)
 
 concommand.Add("bmx_replay_load", function(_, _, a)
     local rep, why = R.LoadFile(a[1])
-    if not rep then say(why or "could not load that replay") return end
+    if not rep then say(why or L("could not load that replay")) return end
     if rep.map ~= game.GetMap() and a[2] ~= "force" then
-        say("that replay was recorded on " .. rep.map .. ", this is " .. game.GetMap() ..
-            " (add 'force' to watch it anyway)")
+        say(L("that replay was recorded on %s, this is %s (add 'force' to watch it anyway)",
+            rep.map, game.GetMap()))
         return
     end
     R.Start(rep)
@@ -666,7 +666,7 @@ end)
 
 concommand.Add("bmx_replay_list", function()
     local files = file.Find and file.Find(R.DIR .. "/*.txt", "DATA") or {}
-    if #files == 0 then say("no saved replays") return end
+    if #files == 0 then say(L("no saved replays")) return end
     for _, f in ipairs(files) do say(f:gsub("%.txt$", "")) end
 end)
 
@@ -722,6 +722,7 @@ hook.Add("CalcView", "BMX.ReplayView", function(ply, origin, angles, fov)
     local sample = R.Sample(pb.rep.frames, pb.t)
     local s = subjectEntry(sample)
     if not s then return end
+    BMX.CameraRan()      -- this frame is BMX's own, not another addon's (cl_view.lua)
     local sp = entryPos(s)
     local dt = FrameTime()
     local view = { drawviewer = true, fov = fov }
@@ -783,9 +784,10 @@ local function riderModel(id, m)
     return cs
 end
 
-hook.Add("PostDrawOpaqueRenderables", "BMX.ReplayDraw", function(_, sky)
-    -- Not in the 3D skybox's pass: world positions drawn there are in the sky.
-    if not pb or sky then return end
+hook.Add("PostDrawOpaqueRenderables", "BMX.ReplayDraw", function(_, _, sky3d)
+    -- Not in the 3D skybox's pass (the third argument, not the second: cl_effects.lua): world
+    -- positions drawn there are in the sky.
+    if not pb or sky3d then return end
     local sample = R.Sample(pb.rep.frames, pb.t)
     render.SetColorMaterial()
     for id, e in pairs(sample) do
@@ -832,6 +834,25 @@ local function commas(n)
     return (out:gsub("^,", ""))
 end
 
+-- A trick's or a chain's names in the player's language, made once. (Kept beside the
+-- event, not in it: a replay is saved with its events, in English.)
+local shown = setmetatable({}, { __mode = "k" })
+local function shownText(e)
+    local s = shown[e]
+    if not s or s.gen ~= BMX.Lang.Gen then
+        s = { gen = BMX.Lang.Gen }
+        if e.text then
+            s.text = BMX.TrickText(e.text)
+        else
+            local names = {}
+            for i, name in ipairs(e.names or {}) do names[i] = BMX.TrickText(name) end
+            s.text = table.concat(names, " + ")
+        end
+        shown[e] = s
+    end
+    return s.text
+end
+
 hook.Add("HUDPaint", "BMX.ReplayHUD", function()
     if not pb then return end
     local sw, sh = ScrW(), ScrH()
@@ -844,15 +865,14 @@ hook.Add("HUDPaint", "BMX.ReplayHUD", function()
         surface.DrawTexturedRectRotated(sw - sw * 0.06, sh * 0.5, sw * 0.12, sh, 180)
     end
 
-    draw.SimpleText(string.format("REPLAY   %s   %sx%s", pb.mode,
-        pb.paused and "paused " or "", tostring(pb.speed)),
+    draw.SimpleText(L(pb.paused and "REPLAY   %s   paused x%s" or "REPLAY   %s   x%s", L(pb.mode), tostring(pb.speed)),
         "BMX.Small", 28, 24, Color(238, 105, 85), TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
 
     local bw, bx, by = sw * 0.5, sw * 0.25, sh - 56
     local frac = (pb.t - pb.t0) / math.max(pb.t1 - pb.t0, 1e-6)
     draw.RoundedBox(3, bx, by, bw, 6, Color(0, 0, 0, 160))
     draw.RoundedBox(3, bx, by, bw * frac, 6, Color(238, 105, 85))
-    draw.SimpleText(string.format("%.1f / %.1f s", pb.t - pb.t0, pb.t1 - pb.t0),
+    draw.SimpleText(L("%.1f / %.1f s", pb.t - pb.t0, pb.t1 - pb.t0),
         "BMX.Small", sw * 0.5, by + 10, Color(230, 230, 235), TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
 
     -- The combo text, as it was.
@@ -862,7 +882,7 @@ hook.Add("HUDPaint", "BMX.ReplayHUD", function()
         local e = tricks[i]
         local age = pb.t - e.t
         local a = 255 * (1 - math.max(0, (age - 1.6) / 0.8))
-        draw.SimpleText(e.text, "BMX.Big", sw * 0.5, y - age * 22,
+        draw.SimpleText(shownText(e), "BMX.Big", sw * 0.5, y - age * 22,
             Color(255, 255, 255, a), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
         draw.SimpleText("+" .. e.pts, "BMX.Small", sw * 0.5, y - age * 22 + 26,
             Color(110, 205, 140, a), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
@@ -871,15 +891,15 @@ hook.Add("HUDPaint", "BMX.ReplayHUD", function()
     if combo then
         local cy = sh * 0.72
         if combo.state == 0 then
-            draw.SimpleText(table.concat(combo.names or {}, " + "), "BMX.Small", sw * 0.5, cy,
+            draw.SimpleText(shownText(combo), "BMX.Small", sw * 0.5, cy,
                 Color(255, 255, 255, 230), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
             draw.SimpleText(commas(combo.base) .. "  x" .. combo.n, "BMX.Big", sw * 0.5, cy + 30,
                 Color(255, 214, 90), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
         elseif combo.state == 1 then
-            draw.SimpleText("COMBO LANDED  +" .. commas(combo.bonus), "BMX.Big", sw * 0.5, cy + 30,
+            draw.SimpleText(L("COMBO LANDED  +%s", commas(combo.bonus)), "BMX.Big", sw * 0.5, cy + 30,
                 Color(110, 230, 120), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
         else
-            draw.SimpleText("BAILED", "BMX.Big", sw * 0.5, cy + 30,
+            draw.SimpleText(L("BAILED"), "BMX.Big", sw * 0.5, cy + 30,
                 Color(235, 80, 70), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
         end
     end

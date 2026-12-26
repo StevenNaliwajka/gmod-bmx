@@ -1,5 +1,9 @@
 # G13 -- Other bikes: unicycle, penny-farthing, tandem, downhill; rack and lock
 
+> **Shipped in 1.2.0** (Workshop, 2026-10-08) and in every version since; its headless cases run
+> green in CI on each push. The notes below are from the day it was built: "not merged", "not run"
+> and "nobody has seen it" were true then. What changed later is in `CHANGELOG.md`.
+
 **Competitor:** [#13](https://github.com/luttje/gmod-bicycle/issues/13) (open):
 a sports bike, an enduro/DH bike, a carbon frame, an alternative BMX, a
 **unicycle** ("requires addon rework to support single wheel balance"), a

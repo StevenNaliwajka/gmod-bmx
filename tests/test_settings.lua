@@ -252,7 +252,7 @@ T.test("settings: the Options menu registers a Rider and a Server panel", functi
     local sv, cl = both()
     local added = {}
     cl.env.spawnmenu = { AddToolMenuOption = function(tab, cat, class, name)
-        added[#added + 1] = { tab, cat, class, name }
+        added[#added + 1] = { tab, cat, class, cl.env.language.GetPhrase((name:gsub("^#", ""))) }
     end }
     cl.env.hook.Run("PopulateToolMenu")
     T.eq(#added, 2, "two panels")
@@ -292,7 +292,7 @@ T.test("settings: both panels build on the client, the Server one locked unless 
     local sv, cl = both()
     local build = {}
     cl.env.spawnmenu = { AddToolMenuOption = function(tab, cat, class, name, cmd, config, fn)
-        build[name] = fn
+        build[cl.env.language.GetPhrase((name:gsub("^#", "")))] = fn      -- (the engine looks a "#..." up)
     end }
     cl.env.vgui = { Create = function() return anyPanel() end }
     cl.env.hook.Run("PopulateToolMenu")

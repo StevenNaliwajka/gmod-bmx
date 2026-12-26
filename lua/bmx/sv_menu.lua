@@ -3,8 +3,8 @@
 
     The server half of the /bike menu (sh_menu.lua says what it is).
 
-    THE CHAT COMMAND opens the window on the typist's client and is swallowed,
-    so "/bike" never shows in chat.
+    THE CHAT COMMANDS (/bike the window, /guide the controls and tricks) open it on
+    the typist's client and are swallowed, so "/bike" never shows in chat.
 
     A VEHICLE is spawned by the client running bmx_spawn, the same door the
     console uses, so the cooldown, BMX_CanSpawn, PlayerSpawnSENT and
@@ -22,12 +22,14 @@ local P = BMX.Park
 
 util.AddNetworkString(M.NET_OPEN)
 util.AddNetworkString(M.NET_SPAWN)
+util.AddNetworkString(M.NET_GUIDE)
 
 local COOLDOWN = 0.4
 
 hook.Add("PlayerSay", "BMX.Menu", function(ply, text)
-    if not M.IsChatCommand(text) then return end
-    net.Start(M.NET_OPEN)
+    local guide = M.IsGuideCommand(text)
+    if not guide and not M.IsChatCommand(text) then return end
+    net.Start(guide and M.NET_GUIDE or M.NET_OPEN)
     net.Send(ply)
     return ""
 end)
@@ -45,14 +47,14 @@ function M.SpawnPiece(ply, shape, size, variant)
 
     local tr = ply:GetEyeTrace()
     if not tr.Hit or tr.HitPos:Distance(ply:GetPos()) > M.REACH then
-        ply:ChatPrint("[BMX] look at the ground within " .. M.REACH .. " units.")
+        BMX.Tell(ply, "look at the ground within %d units.", M.REACH)
         return nil, "out of reach"
     end
 
     -- Facing the way you look, so a ramp is ridden away from you.
     local ent, why = P.Place(ply, shape, params, tr.HitPos, Angle(0, ply:EyeAngles().y, 0))
     if not ent then
-        ply:ChatPrint("[BMX] " .. tostring(why))
+        BMX.Tell(ply, tostring(why))
         return nil, why
     end
 

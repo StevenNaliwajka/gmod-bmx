@@ -87,6 +87,9 @@ function ENT:SetupDataTables()
     -- load nor the slip. One bool beats sending two floats it would only use
     -- to recompute a bool.
     self:NetworkVar("Bool",  2, "Skidding")
+    -- Which wheels are, a bit each in the order of the vehicle's wheel list: the marks are
+    -- left under those (cl_effects.lua). A high slot, clear of the next ordinary state.
+    self:NetworkVar("Int",  20, "SkidWheels")
 
     -- The kickstand: down only when a rider put it down (got off at a slow
     -- stop) or the bike was spawned parked. Networked so it is drawn only
@@ -97,7 +100,7 @@ function ENT:SetupDataTables()
     -- Somebody pushing on the pedals (sv_physics.lua st.pedalling): a freewheel's
     -- drawn cranks follow the wheel only then (cl_init.lua ENT:Coasting).
     self:NetworkVar("Bool",  5, "Pedalling")
-    -- Locked to the world by a bike lock (G13, sv_lock.lua): a chain and a padlock are drawn.
+    -- Locked to the world by a bike lock (G13, sv_lock.lua): the U-lock is drawn on it (cl_lock.lua).
     -- Slot 12, not the next free one: the other vehicle work takes the low ones.
     self:NetworkVar("Bool", 12, "Locked")
 

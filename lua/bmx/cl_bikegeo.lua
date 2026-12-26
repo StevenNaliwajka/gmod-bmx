@@ -1635,46 +1635,107 @@ local function buildChain(M, R)
 end
 
 --------------------------------------------------------------------------
--- DECALS: a graphic wrapped round each side of the down tube, a hair above
--- the paint. Role "decal" (cl_bikemesh.lua draws its texture at runtime).
--- u runs along the tube so the lettering reads back-to-front on the drive
--- side and front-to-back on the other, the way a rider sees each side.
+-- DECALS: graphics laid on a painted surface, a hair above it, that every model can
+-- share. Role "decal": the picture is the vehicle's livery (cl_livery.lua says what it
+-- shows, cl_bikemesh.lua draws it into a texture at runtime). The buckets are marked
+-- detail, so a bike far away skips them.
+--
+-- `rect` = { u0, v0, u1, v1 } is the part of the livery's texture the graphic is
+-- (default all of it: a bike with one graphic). The lettering always reads the right
+-- way round: whichever way the surface was described, u is made to run to the right
+-- for someone looking at the surface from outside, with v = 0 of the surface at its
+-- bottom.
 --------------------------------------------------------------------------
-local function buildDecals(M, L)
-    local F = G.FRAME
-    local D = M:bucket("frame", "decal")
-    local a, b = L.dtHead, F.bb
-    local dir = norm(sub(b, a))
-    local r = 0.70 + 0.012
-    local up = norm(sub(V(0, 0, 1), mul(dir, dir[3])))   -- the tube's own "up", in the frame plane
-    local t0, t1 = 0.2, 0.8
-    local ni, nj = 24, 10
-    local arc = 0.95                                     -- radians each side of the side-facing line
-    for _, s in ipairs({ 1, -1 }) do
-        local side = V(0, s, 0)
-        local P, N, U = {}, {}, {}
-        for i = 0, ni do
-            local t = t0 + (t1 - t0) * i / ni
-            local c = lerp(a, b, t)
-            P[i], N[i], U[i] = {}, {}, {}
-            for j = 0, nj do
-                local ang = (j / nj * 2 - 1) * arc
-                local n = add(mul(side, cos(ang)), mul(up, sin(ang)))
-                P[i][j] = add(c, mul(n, r))
-                N[i][j] = n
-                -- u along the tube: back-to-front on the right (s = -1)
-                local u = (s == -1) and (1 - i / ni) or (i / ni)
-                U[i][j] = { u, 1 - j / nj }
-            end
+G.DECAL_LIFT = 0.02
+local WHOLE = { 0, 0, 1, 1 }
+
+-- A patch: f(u, v), u and v in 0..1, is a point of the surface, v from the graphic's
+-- bottom edge to its top; `out` says roughly which way the surface faces.
+local function decalPatch(M, group, ni, nj, f, out, rect, lift)
+    local D = M:bucket(group, "decal", true)
+    rect, lift = rect or WHOLE, lift or G.DECAL_LIFT
+    local P, N = {}, {}
+    for i = 0, ni do
+        P[i] = {}
+        for j = 0, nj do P[i][j] = f(i / ni, j / nj) end
+        spent(nj + 1)
+    end
+    for i = 0, ni do
+        N[i] = {}
+        for j = 0, nj do
+            local n = norm(cross(sub(P[min(ni, i + 1)][j], P[max(0, i - 1)][j]), sub(P[i][min(nj, j + 1)], P[i][max(0, j - 1)])))
+            if dot(n, out) < 0 then n = mul(n, -1) end
+            N[i][j] = n
         end
-        for i = 0, ni - 1 do
-            for j = 0, nj - 1 do
-                quad(D, P[i][j], P[i + 1][j], P[i + 1][j + 1], P[i][j + 1],
-                    N[i][j], N[i + 1][j], N[i + 1][j + 1], N[i][j + 1],
-                    U[i][j][1], U[i][j][2], U[i + 1][j][1], U[i + 1][j][2],
-                    U[i + 1][j + 1][1], U[i + 1][j + 1][2], U[i][j + 1][1], U[i][j + 1][2])
-            end
+        spent(nj + 1)
+    end
+    -- to the right of someone looking at it: up x out
+    local ci, cj = floor(ni / 2), floor(nj / 2)
+    local right = cross(sub(P[ci][nj], P[ci][0]), N[ci][cj])
+    local flip = dot(sub(P[ni][cj], P[0][cj]), right) < 0
+    local function U(i)
+        local u = flip and 1 - i / ni or i / ni
+        return rect[1] + (rect[3] - rect[1]) * u
+    end
+    local function W(j) return rect[4] + (rect[2] - rect[4]) * j / nj end
+    for i = 0, ni do for j = 0, nj do P[i][j] = add(P[i][j], mul(N[i][j], lift)) end end
+    for i = 0, ni - 1 do
+        local u1, u2 = U(i), U(i + 1)
+        for j = 0, nj - 1 do
+            local v1, v2 = W(j), W(j + 1)
+            quad(D, P[i][j], P[i + 1][j], P[i + 1][j + 1], P[i][j + 1],
+                N[i][j], N[i + 1][j], N[i + 1][j + 1], N[i][j + 1],
+                u1, v1, u2, v1, u2, v2, u1, v2)
         end
+    end
+end
+
+-- A graphic down both sides of a frame tube that runs in the bike's middle plane.
+-- `pts` is the tube's path; `sec` its section, as the tube was built: { r = } round,
+-- { hu =, hv =, oval = true } an oval (half its height, half its width) or
+-- { hu =, hv =, rc = } a rounded rectangle (rc the corner's radius), each a number or a
+-- function of 0..1 along the tube. The graphic runs from t0
+-- to t1 along it and from `lo` to `hi` round it (in units from the side's middle, up is
+-- positive; default as far round as `arc` radians of the corner each way).
+local function decalTube(M, group, pts, sec, t0, t1, opt)
+    opt = opt or {}
+    local ni, nj, arc = opt.ni or 24, opt.nj or 10, opt.arc or 0.95
+    if #pts == 2 then
+        local p = {}
+        for i = 0, ni do p[i + 1] = lerp(pts[1], pts[2], i / ni) end
+        pts = p
+    end
+    local L = { 0 }
+    for i = 2, #pts do L[i] = L[i - 1] + len(sub(pts[i], pts[i - 1])) end
+    local total = L[#L]
+    local function num(x, t) if type(x) == "function" then return x(t) end return x end
+    -- the tube's ring at point i, `w` (0..1) of the way up the graphic on side s: as the
+    -- tube's own rings stand, square to the mean of the two pieces that meet there
+    local function onRing(i, w, s)
+        local t = L[i] / total
+        local tg = norm(sub(pts[min(#pts, i + 1)], pts[max(1, i - 1)]))
+        local up = norm(sub(V(0, 0, 1), mul(tg, tg[3])))
+        local hu, hv = num(sec.hu or sec.r, t), num(sec.hv or sec.r, t)
+        local rc = sec.oval and hu or min(num(sec.rc or sec.r, t), hu, hv)
+        local flat = hu - rc
+        local most = flat + rc * arc
+        local lo, hi = max(opt.lo or -most, -most), min(opt.hi or most, most)
+        local q = lo + (hi - lo) * w
+        local y, z = hv, q
+        if math.abs(q) > flat then                          -- round the corner
+            local a = (math.abs(q) - flat) / rc
+            y = sec.oval and hv * cos(a) or hv - rc + rc * cos(a)
+            z = (flat + rc * sin(a)) * (q < 0 and -1 or 1)
+        end
+        return add(pts[i], add(mul(up, z), V(0, y * s, 0)))
+    end
+    for _, s in ipairs(opt.sides or { 1, -1 }) do
+        decalPatch(M, group, ni, nj, function(u, w)
+            local at = (t0 + (t1 - t0) * u) * total
+            local i = 1
+            while i < #pts - 1 and L[i + 1] < at do i = i + 1 end
+            return lerp(onRing(i, w, s), onRing(i + 1, w, s), (at - L[i]) / (L[i + 1] - L[i]))
+        end, V(0, s, 0), opt.rect, opt.lift)
     end
 end
 
@@ -1683,6 +1744,8 @@ end
 --------------------------------------------------------------------------
 G.parts = G.parts or {}
 G.parts.wheel = buildWheel           -- (M, group, G.WheelDims(r, o), opt)
+G.parts.decalPatch = decalPatch      -- (M, group, ni, nj, f(u, v), out, rect)
+G.parts.decalTube = decalTube        -- (M, group, path, section, t0, t1, opt)
 G.parts.pedal = function(M, group)   -- one platform pedal about its own centre
     local Mx = newModel()
     buildPedal(Mx)
@@ -1785,7 +1848,7 @@ function G.Build(opt)
     L.bars = V(G.FRAME.bars[1] - (opt.barBack or 0), G.FRAME.bars[2], G.FRAME.bars[3])
     local R = G.WheelDims(radius)
     buildFrame(M, L, k)
-    buildDecals(M, L)
+    decalTube(M, "frame", { L.dtHead, G.FRAME.bb }, { r = 0.70 }, 0.2, 0.8)
     buildSeat(M, L, k)
     local yoke = buildBrake(M, L, R, k)
     buildCableFrame(M, L, yoke)

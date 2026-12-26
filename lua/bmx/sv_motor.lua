@@ -296,7 +296,7 @@ hook.Add("PlayerSpawnSENT", "BMX.MotorPrivilege", function(ply, class)
     if not def or def.family ~= "moto" then return end
     if BMX.Can(ply, "BMX - Spawn Motor Vehicles") then return end
     if IsValid(ply) then
-        ply:ChatPrint("[BMX] motor vehicles need the \"BMX - Spawn Motor Vehicles\" privilege on this server.")
+        BMX.Tell(ply, "motor vehicles need the \"BMX - Spawn Motor Vehicles\" privilege on this server.")
     end
     return false
 end)

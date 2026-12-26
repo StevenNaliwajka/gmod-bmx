@@ -18,6 +18,15 @@
 
 local T = BMX.Test
 
+-- Put the bike somewhere, at rest or moving, with nothing carried over.
+local function putBike(ctx, pos, ang, vel)
+    local phys = ctx.bike:GetPhysicsObject()
+    phys:SetAngles(ang)
+    phys:SetPos(pos)
+    phys:SetVelocity(vel or Vector(0, 0, 0))
+    phys:SetAngleVelocity(Vector(0, 0, 0))
+end
+
 --------------------------------------------------------------------------
 T.Case("forces", { rider = false, timeout = 15,
     desc = "ApplyForceCenter takes an impulse, which every force here assumes" },
@@ -406,16 +415,26 @@ function(ctx)
     -- managed about 55 degrees in the 2.5s and never came near the wrap. Same
     -- shape as the runway: a measurement that was safe only because the thing it
     -- measured was worse.
+    local start, reach = ctx.bike:GetPos(), 0       -- and how far along +x the first run got
     local function sweep(lean)
         if not ctx:accelerateTo(ENOUGH, 14) then return nil end
 
-        local last, total = ctx.bike:GetAngles().y, 0
+        local last, total, began = ctx.bike:GetAngles().y, 0, CurTime()
         ctx:runUntil(2.5, function()
             local y = ctx.bike:GetAngles().y
+            reach = math.max(reach, ctx.bike:GetPos().x - start.x)
             total = total + math.AngleDifference(y, last)
             last = y
             return false
         end, { throttle = 0.6, lean = lean })
+
+        -- A sweep the edge of the ground cut short is not a weak turn, and was read as one
+        -- (the high pivot, 44 degrees to the left against 253 to the right, CI 7a30255).
+        if ctx.stoppedAtEdge then
+            ctx:ok(false, string.format("the ground ran out %.1f s into a 2.5 s sweep, so its yaw means nothing",
+                CurTime() - began))
+            return nil
+        end
 
         local st = ctx:st()
         ctx:input({})
@@ -432,6 +451,14 @@ function(ctx)
     ctx:ok(right.steer > 0, "positive roll derives a positive (right) steer angle")
     ctx:ok(right.yaw < -12, "and the bike actually turns right")
 
+    -- THE OTHER DIRECTION RIDES THE SAME STRIP OF GROUND, BACK THE OTHER WAY. From wherever the
+    -- first turn ended, a bike that needs a long run to get up to speed reached the edge of the
+    -- ground in the second; and from the start again it does too, because gm_flatgrass has 400
+    -- units to the left of the start and over 1,000 to the right (mapped on the test server).
+    -- Facing back from where the first run got to, a turn to the left goes where that one went.
+    ctx:input({})
+    putBike(ctx, Vector(start.x + reach + 200, start.y, ctx.ground.z + BMX.RestHeight(ctx.cfg)), Angle(0, 180, 0))
+    ctx:wait(0.5)
     ctx:waitUntil(function() return math.abs(ctx:st().roll) < math.rad(10) end, 4)
 
     local left = sweep(-1)
@@ -1341,12 +1368,11 @@ end)
 
 --------------------------------------------------------------------------
 T.Case("sounds_exist", { rider = false, timeout = 15,
-    desc = "every sound the addon references actually ships with the game" },
+    desc = "every sound the addon references ships with it or with the game" },
 function(ctx)
-    -- The addon deliberately carries no audio of its own, so every path in
-    -- BMX.Sounds is a bet that the file is in base Garry's Mod. A wrong bet is
-    -- SILENT for the player and noisy in their console, and neither end of that
-    -- tells you which line referenced it. This is the only check that can.
+    -- Most of BMX.Sounds is the addon's own (sound/bmx/), a few are the base game's.
+    -- A path that is in neither is SILENT for the player and noisy in their console,
+    -- and neither end of that tells you which line referenced it.
     local missing, checked = {}, 0
 
     for key, s in pairs(BMX.Sounds) do
@@ -1363,7 +1389,7 @@ function(ctx)
         checked, table.Count(BMX.Sounds)))
     for _, m in ipairs(missing) do ctx:log("MISSING: " .. m) end
 
-    ctx:between(checked, 8, 64, "sound files referenced")
+    ctx:between(checked, 40, 128, "sound files referenced")
     ctx:ok(#missing == 0, "every referenced sound file exists in mounted content")
 
     -- SoundFile has to return a real path for every family, including the ones
@@ -1559,15 +1585,6 @@ end
 
 local function ignoring(ctx)
     return { ctx.bike, ctx.bike:GetPod(), ctx.bike:GetDriver() }
-end
-
--- Put the bike somewhere, at rest or moving, with nothing carried over.
-local function putBike(ctx, pos, ang, vel)
-    local phys = ctx.bike:GetPhysicsObject()
-    phys:SetAngles(ang)
-    phys:SetPos(pos)
-    phys:SetVelocity(vel or Vector(0, 0, 0))
-    phys:SetAngleVelocity(Vector(0, 0, 0))
 end
 
 local function surfaceAt(ctx, x, y)
@@ -1812,7 +1829,11 @@ function(ctx)
     -- stalled against the edge on 0.2 with the front up and the rear not
     -- (x = -1, 1; CI 2649522): the wheel that climbs needs drive torque. The
     -- approach is still the 53 u/s the case is named for.
-    rideAt(ctx, xa - 200, 53, 0.5, 0)
+    -- THE LONG-TRAVEL BIKES GET ALL OF IT, which is what W gives a rider (sv_input.lua). Their
+    -- suspension takes the push out of the climb, and at half of it whether the rear wheel got up
+    -- was luck: the high pivot 4 rides in 15, on 1 it and the three others 15 in 15 (a real
+    -- server, 2026-12-25). Every other bike is still held to half.
+    rideAt(ctx, xa - 200, 53, WC.restLength >= 14 and 1 or 0.5, 0)
     ctx:waitUntil(function() return ctx.bike:GetPos().x - WC.wheelbase * 0.5 > xa + 10 end, 9,
         "the rear wheel to get onto the curb")
     ctx:wait(0.25)
@@ -2129,7 +2150,10 @@ end)
 -- written against was measuring the stock bike's numbers rather than the
 -- behaviour, and these are what find out.
 --------------------------------------------------------------------------
-for _, bike in ipairs({ "cruiser", "mini", "road", "fixie", "city" }) do
+-- The trail bike and the four downhill bikes are held to them too: numbers moved, no code of
+-- their own. The first run of three of them on a real server (2026-12-25) found what the
+-- offline plant could not, and the Downhill Bike had been on the Workshop without one.
+for _, bike in ipairs({ "cruiser", "mini", "road", "fixie", "city", "trail", "dh", "twinlink", "fourbar", "highpivot" }) do
     for _, name in ipairs({ "rest", "parked_on_stand", "fallen_is_picked_up",
                             "accelerate", "brake_locks", "lean_steers",
                             "lean_tracks_target", "bunny_hop", "wheelie",
@@ -2236,6 +2260,40 @@ function(ctx)
     ctx:ok(IsValid(ctx.bike:GetDriver()), "rider still aboard")
     ctx:ok((ctx:st().grindExitClamped or 0) == 0, "let go without being shoved out of the rail")
 end)
+
+-- The street furniture: a peg grind the length of the highest edge of each, the bike
+-- on the side with the drop. The offline suite asks the same with the piece's hulls
+-- in its traces (tests/test_park.lua); this is the engine's own collision.
+for _, it in ipairs({ { "bench", "a park bench's seat" }, { "picnictable", "a picnic table's top" },
+        { "jerseybarrier", "a jersey barrier's top" } }) do
+    local shape, what = it[1], it[2]
+    T.Case("park_" .. shape .. "_grind", { timeout = 25,
+        desc = "dropping onto the edge of " .. what .. " along it locks into a peg grind and lets go where it ends" },
+    function(ctx)
+        ctx:input({})
+        ctx:st().grindExitClamped = 0
+        local g = ctx.ground
+        local b = BMX.Park.Build(shape, { 2 })
+        local at = Vector(g.x + 500, g.y, g.z)
+        if not parkPiece(ctx, shape, { 2 }, at, 0) then return end
+        ctx:wait(0.3)
+
+        local line
+        for _, l in ipairs(BMX.Park.WorldGrind(b, at, 0)) do
+            if l.a.y < g.y and (not line or l.a.z > line.a.z) then line = l end
+        end
+        ctx:log(string.format("edge %.0f long, top at +%.0f", line.b.x - line.a.x, line.a.z - g.z))
+        launchAt(ctx, Vector(line.a.x + 26, line.a.y - 3, line.a.z), 5, 0, Vector(200, 0, -30))
+        local started, ended = watchGrind(ctx, 4)
+        ctx:ok(started == "peg", "locked into a peg grind: " .. tostring(started))
+        if ended then
+            ctx:log(string.format("ended by %s after %.2fs", ended.why, ended.t))
+            ctx:ok(ended.why == "end", "let go where the edge ends")
+        end
+        ctx:ok(IsValid(ctx.bike:GetDriver()), "rider still aboard")
+        ctx:ok((ctx:st().grindExitClamped or 0) == 0, "let go without being shoved out of it")
+    end)
+end
 
 --------------------------------------------------------------------------
 -- THE PLATFORM'S PROOF (G22): a vehicle that is not a bike.
@@ -3500,6 +3558,14 @@ end)
 -- rider aboard, the bike on its wheels, and well short of bottoming out (peak compression
 -- under 90% of the travel, where a BMX uses all of its).
 --
+-- WHAT THE 90% CAN AND CANNOT SEE. A chassis comes to rest on its axle boxes when the wheels
+-- are pressed in by their own radius (BMX.CollisionBoxes), and that is 13.5 of this bike's 16:
+-- 84%, reached on the offline plant from any drop over about 100 units. So this case holds the
+-- bike to landing the drop, and dh_soaks_drop below is the one that measures the suspension.
+-- The high pivot (13.5 of 17) is held to the same. The twin-link (13.5 of 14) and the four-bar
+-- (14.5 of 15) are not: they do run out on a drop this big, which is no fault, and a limit
+-- raised until they passed could not fail on any of the four.
+--
 -- The drop is the way crash_ejects makes its fall: through the physics object, from 160
 -- units up, with a little forward speed. What can differ on VPhysics is the spring's
 -- w * dt at the soak (the damper is clamped to the effective mass, so it is stable at any
@@ -3535,6 +3601,52 @@ function(ctx)
     ctx:between(peak, 4, travel * 0.9, "peak compression", "u")
     ctx:input({})
 end)
+T.Variant("dh_lands_drop", "highpivot")
+
+--------------------------------------------------------------------------
+-- dh_soaks_drop: a 0.75 m drop is taken by the suspension alone, with travel to spare, on each
+-- of the four downhill frames. The measure is what a wheel can really be pressed in: its travel,
+-- or its radius where that is less.
+--
+-- FIVE DROPS, AND THE WORST ONE COUNTS. The bike falls 3 units in a tick, so a wheel is 0 to 3
+-- units into the ground when it is first found there, and that alone moves the peak by 15% to
+-- 20% of the travel: one drop passed or failed by luck (the high pivot, 4 of 6, CI 7a30255).
+-- The five start 0.6 apart, which covers the tick.
+--
+-- WHERE THE LIMIT IS FROM: a real server, 2026-12-25, thirty drops each. A BMX uses 95% to 98%
+-- every time. The downhill bikes' worst are 92% (downhill), 85% (four-bar) and 89% (twin-link).
+-- From 1 m, where this case began, all four reach 98% on an unlucky tick. The offline plant
+-- reads about 2 units lower and showed none of it.
+--------------------------------------------------------------------------
+T.Case("dh_soaks_drop", { vehicle = "dh", timeout = 60,
+    desc = "the downhill bike takes a 0.75 m drop on its suspension, with travel to spare, wherever in the tick it lands" },
+function(ctx)
+    local b, W = ctx.bike, ctx.cfg.Wheel
+    local usable = math.min(W.restLength, W.radius)
+    ctx:wait(ctx.cfg.Crash.grace + 0.3)
+    local rest, yaw = b:GetPos(), b:GetAngles().y
+    local worst, all = 0, {}
+    for i = 0, 4 do
+        putBike(ctx, rest + Vector(0, 0, 30 + i * 0.6), Angle(0, yaw, 0), Vector(100, 0, 0))
+        b:GetPhysicsObject():Wake()
+        local peak, landed, flown = 0, false, false
+        if not ctx:waitUntil(function()
+            if not ctx:st().grounded then flown, landed = true, false
+            elseif flown then
+                for _, w in ipairs(b.wheels) do peak = math.max(peak, w.compression or 0) end
+                landed = landed or CurTime()
+            end
+            return landed and CurTime() - landed > 1
+        end, 6, "landing " .. (i + 1)) then return end
+        worst, all[#all + 1] = math.max(worst, peak), string.format("%.1f", peak)
+    end
+    ctx:log(string.format("peak compression %.1f of %.1f, the worst of %s", worst, usable, table.concat(all, " ")))
+    ctx:ok(IsValid(b:GetDriver()), "the rider is aboard")
+    ctx:ok(ctx:st().grounded, "on its wheels")
+    ctx:between(worst, usable * 0.4, usable * 0.94, "peak compression", "u")
+    ctx:input({})
+end)
+for _, bike in ipairs({ "twinlink", "fourbar", "highpivot" }) do T.Variant("dh_soaks_drop", bike) end
 
 --------------------------------------------------------------------------
 -- THE MOTOR VEHICLES (G14, G15). Each rides `vehicle = "<id>"`, like the cart and

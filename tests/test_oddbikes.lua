@@ -608,6 +608,26 @@ T.test("dh frames: a 4 m drop at speed is landed, aboard, without a crash", func
     end
 end)
 
+-- None of them could: the BMX's yank is less than their weight ahead of the rear axle, so
+-- weight back under full power left the front wheel where it was (Pitch.torque, sh_bikes.lua).
+T.test("downhill bikes: weight back under power lifts the front wheel, and does not loop them", function()
+    for _, id in ipairs({ "dh", "twinlink", "fourbar", "highpivot" }) do
+        local sv, e = ridden(id)
+        T.ok(F.accelerateTo(sv, e, 140) ~= false, id .. " gets to speed")
+        F.input(e, { throttle = 1, pitch = 1 })
+        local f = F.wheels(e)
+        local up, top = 0, 0
+        sv:run(4, function()
+            if not f.onGround then up = up + sv.world.dt end
+            top = math.max(top, math.deg(e.st.pitch))
+            return false
+        end)
+        T.ok(up > 2.5, string.format("%s: front wheel up for %.1f of 4 s", id, up))
+        T.between(top, 10, 60, id .. ": how far back it goes, degrees")
+        T.ok(sv.env.IsValid(e:GetDriver()), id .. ": the rider is still on it")
+    end
+end)
+
 -- THE LINKAGES AS DRAWN (cl_init.lua DrawDetailed, BMX.BikeGeo.FourBar): the bike set down
 -- lower and lower on its wheels, every link stays on its frame pivot and on the rear end,
 -- the rear wheel on the rear end's axle, and the tyre on the ground while the linkage reaches.

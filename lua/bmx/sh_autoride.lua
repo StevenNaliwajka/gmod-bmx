@@ -48,14 +48,31 @@ function A.Active(ply)
     return IsValid(ply) and ply:GetNWBool(A.NW, false) or false
 end
 
+-- Is there anybody to ride for you here? The addon alone has no auto rider, so the guide
+-- (sh_guide.lua) only mentions it where one answers BMX_AutoRideStart. The hook is the
+-- server's, so the server says so once the map and its addons are in.
+A.GLOBAL = "BMXAutoRider"
+function A.Available()
+    local cv = GetConVar("bmx_autoride_allow")
+    if cv and not cv:GetBool() then return false end
+    return GetGlobalBool(A.GLOBAL, false)
+end
+
 if SERVER then
+    function A.Publish()
+        SetGlobalBool(A.GLOBAL, next(hook.GetTable().BMX_AutoRideStart or {}) ~= nil)
+    end
+    hook.Add("InitPostEntity", "BMX.AutoRider", A.Publish)
+    -- And again for each player who joins: a gamemode may take the hook up later.
+    hook.Add("PlayerInitialSpawn", "BMX.AutoRider", A.Publish)
+
     CreateConVar("bmx_autoride_allow", "1", bit.bor(FCVAR_ARCHIVE, FCVAR_REPLICATED, FCVAR_NOTIFY),
         "BMX: riders may let their bike ride itself the way the trick bot rides (O, bmx_autoride)")
 
-    local NO_RIDER = "this server has no auto rider (it comes with the BMX (Mode) gamemode)"
+    local NO_RIDER = BMX.L("this server has no auto rider (it comes with the BMX (Mode) gamemode)")
 
-    local function tell(ply, msg)
-        if IsValid(ply) then ply:ChatPrint("[BMX] " .. msg) end
+    local function tell(ply, ...)
+        if IsValid(ply) then BMX.Tell(ply, ...) end
     end
 
     local function ridingBike(ply)
@@ -68,12 +85,12 @@ if SERVER then
     function A.Start(ply)
         if A.Active(ply) then return true end
         local bike = ridingBike(ply)
-        if not bike then return false, "get on a bike first" end
+        if not bike then return false, BMX.L("get on a bike first") end
         local cv = GetConVar("bmx_autoride_allow")
-        if cv and not cv:GetBool() then return false, "auto ride is turned off on this server" end
+        if cv and not cv:GetBool() then return false, BMX.L("auto ride is turned off on this server") end
         -- Something else already writes this rider's input (the test harness,
         -- a bot): not ours to take.
-        if ply.BMXScripted then return false, "something else is riding for you" end
+        if ply.BMXScripted then return false, BMX.L("something else is riding for you") end
         local ok, why = hook.Run("BMX_AutoRideStart", ply, bike)
         if ok ~= true then return false, isstring(why) and why or NO_RIDER end
         ply.BMXAutoRide = bike
@@ -104,7 +121,7 @@ if SERVER then
         if ok then
             tell(ply, "auto ride on: O again, or any ride key, takes the bars back")
         else
-            tell(ply, "no auto ride: " .. tostring(why))
+            tell(ply, "no auto ride: %s", BMX.T(why))
         end
         return ok
     end
@@ -180,7 +197,8 @@ if CLIENT then
     hook.Add("HUDPaint", "BMX.AutoRide", function()
         if not A.Active(LocalPlayer()) then return end
         local key = A.KeyName()
-        local sub = (key and (key .. " or ") or "") .. "any ride key takes the bars back"
+        local sub = key and BMX.L("%s or any ride key takes the bars back", key)
+            or BMX.L("any ride key takes the bars back")
         surface.SetFont("BMX.AutoRideSub")
         local w = math.max(surface.GetTextSize(sub), 160) + 40
         local x, y = ScrW() / 2 - w / 2, 18
@@ -188,7 +206,7 @@ if CLIENT then
         draw.RoundedBox(8, x, y, w, 54, Color(24, 28, 34, 220))
         surface.SetDrawColor(232, 64, 52, 255 * pulse)
         surface.DrawRect(x, y, w, 3)
-        draw.SimpleText("AUTO RIDE", "BMX.AutoRide", ScrW() / 2, y + 7, Color(236, 238, 240), TEXT_ALIGN_CENTER)
+        draw.SimpleText(BMX.L("AUTO RIDE"), "BMX.AutoRide", ScrW() / 2, y + 7, Color(236, 238, 240), TEXT_ALIGN_CENTER)
         draw.SimpleText(sub, "BMX.AutoRideSub", ScrW() / 2, y + 32, Color(150, 158, 168), TEXT_ALIGN_CENTER)
     end)
 end

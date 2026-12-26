@@ -134,73 +134,82 @@ local function makeMat(name, color2, exp, boost, env)
 end
 
 --------------------------------------------------------------------------
--- THE DECAL: the down tube's graphic, drawn into a render target with alpha
--- (no texture shipped), alpha-tested onto the tube. Redrawn now and then in
--- case the render target lost it.
+-- LETTERING: each livery's frame graphic and tyre lettering (cl_livery.lua says what is
+-- on them), drawn into a render target each with alpha (no texture shipped) and
+-- alpha-tested onto the bike. A vehicle's two are made while its model is being built
+-- (buildJob, a slice each), never in the frame that first draws it, and only for the
+-- vehicles this client has met: about half a megabyte each. All are drawn again now and
+-- then, one a frame, in case the render target lost it.
 --------------------------------------------------------------------------
-local decalRT, decalDrawn = nil, 0
-local tyreRT
-local function drawTyreText()
-    if not tyreRT then
-        tyreRT = GetRenderTargetEx("_rt_bmx_tyretext", 2048, 64, RT_SIZE_LITERAL, MATERIAL_RT_DEPTH_NONE,
-            0, 0, IMAGE_FORMAT_RGBA8888)
-        surface.CreateFont("BMXTyre", { font = "Coolvetica", size = 52, weight = 800, antialias = true })
+local cvLettering = CreateClientConVar("bmx_lettering", "1", true, false,
+    "BMX: 1 = graphics on the frames and lettering on the tyres, 0 = plain.")
+local REDRAW_EVERY = 10
+local sheets, sheetAt, redrawAt = {}, 0, 0      -- { rt, sheet }, the last redrawn, when the next is due
+local fontsMade
+
+local function fonts()
+    if fontsMade then return end
+    fontsMade = true
+    for name, f in pairs(BMX.Livery.FONTS) do
+        surface.CreateFont("BMXLettering_" .. name,
+            { font = "Coolvetica", size = f.size, weight = f.weight, italic = f.italic, antialias = true })
     end
-    render.PushRenderTarget(tyreRT)
-    render.OverrideAlphaWriteEnable(true, true)
-    render.Clear(0, 0, 0, 0)
-    cam.Start2D()
-        -- The band is far longer than it is tall, so the lettering is drawn
-        -- squeezed sideways and comes out in proportion on the tyre.
-        local m = Matrix()
-        m:Scale(Vector(0.4, 1, 1))
-        cam.PushModelMatrix(m)
-            local ink = Color(28, 20, 14, 255)
-            for half = 0, 1 do
-                local x0 = half * 1024 / 0.4
-                draw.SimpleText("STREET  SKINWALL   20 x 2.30", "BMXTyre", x0 + 120, 32, ink, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-                draw.SimpleText("MAX 65 PSI", "BMXTyre", x0 + 1700, 32, ink, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-            end
-        cam.PopModelMatrix()
-    cam.End2D()
-    render.OverrideAlphaWriteEnable(false)
-    render.PopRenderTarget()
 end
 
-local function drawDecal()
-    if not decalRT then
-        decalRT = GetRenderTargetEx("_rt_bmx_decal", 1024, 128, RT_SIZE_LITERAL, MATERIAL_RT_DEPTH_NONE,
-            0, 0, IMAGE_FORMAT_RGBA8888)
-        surface.CreateFont("BMXDecal", { font = "Coolvetica", size = 118, weight = 800, italic = true, antialias = true })
-        surface.CreateFont("BMXDecalSmall", { font = "Coolvetica", size = 34, weight = 600, italic = true, antialias = true })
+-- Where an op's own units land on the texture: the region's rectangle, and for words
+-- wider than they may be, squeezed about the point they start from. Worked out once.
+local function placed(rg, op)
+    local sx, sy = rg[3] / rg.vw, rg[4] / rg.vh
+    local x, y = rg[1], rg[2]
+    if op then
+        surface.SetFont("BMXLettering_" .. op[3])
+        local w = surface.GetTextSize(op[2])
+        x, y = x + op[4] * sx, y + op[5] * sy
+        sx = sx * math.min(1, op[6] / math.max(w or 1, 1))
     end
-    render.PushRenderTarget(decalRT)
+    return Matrix({ { sx, 0, 0, x }, { 0, sy, 0, y }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } })
+end
+
+local function drawSheet(rec)
+    render.PushRenderTarget(rec.rt)
     render.OverrideAlphaWriteEnable(true, true)
     render.Clear(0, 0, 0, 0)
     cam.Start2D()
-        local white, dark = Color(245, 245, 245, 255), Color(20, 20, 22, 255)
-        -- two slanted bars, the wordmark, and a long tapering speed stripe
         draw.NoTexture()
-        for i, x in ipairs({ 40, 78 }) do
-            surface.SetDrawColor(i == 1 and dark or white)
-            surface.DrawPoly({ { x = x + 30, y = 14 }, { x = x + 52, y = 14 }, { x = x + 22, y = 114 }, { x = x, y = 114 } })
+        for _, rg in ipairs(rec.sheet.regions) do
+            rg.m = rg.m or placed(rg)
+            for _, op in ipairs(rg.ops) do
+                if op[1] == "poly" then
+                    local c = op[2]
+                    cam.PushModelMatrix(rg.m)
+                    draw.NoTexture()
+                    surface.SetDrawColor(c.r, c.g, c.b, c.a)
+                    surface.DrawPoly(op[3])
+                    cam.PopModelMatrix()
+                elseif op[2] ~= "" then
+                    op.m = op.m or placed(rg, op)
+                    local font, align = "BMXLettering_" .. op[3], op[8] == 1 and TEXT_ALIGN_CENTER or TEXT_ALIGN_LEFT
+                    cam.PushModelMatrix(op.m)
+                    if op[9] > 0 then
+                        draw.SimpleTextOutlined(op[2], font, 0, 0, op[7], align, TEXT_ALIGN_CENTER, op[9], BMX.Livery.DARK)
+                    else
+                        draw.SimpleText(op[2], font, 0, 0, op[7], align, TEXT_ALIGN_CENTER)
+                    end
+                    cam.PopModelMatrix()
+                end
+            end
         end
-        draw.SimpleTextOutlined("BMX", "BMXDecal", 140, 64, white, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER, 3, dark)
-        surface.SetDrawColor(white)
-        surface.DrawPoly({ { x = 420, y = 46 }, { x = 1000, y = 58 }, { x = 996, y = 66 }, { x = 412, y = 80 } })
-        surface.SetDrawColor(dark)
-        surface.DrawPoly({ { x = 430, y = 88 }, { x = 900, y = 84 }, { x = 898, y = 88 }, { x = 428, y = 96 } })
-        draw.SimpleText("STREET  20\"", "BMXDecalSmall", 440, 22, white, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
     cam.End2D()
     render.OverrideAlphaWriteEnable(false)
     render.PopRenderTarget()
 end
 
 hook.Add("PreRender", "BMX.BikeDecal", function()
-    if not decalRT or RealTime() < decalDrawn then return end
-    decalDrawn = RealTime() + 10
-    drawDecal()
-    if tyreRT then drawTyreText() end
+    local n = #sheets
+    if n == 0 or RealTime() < redrawAt or not cvLettering:GetBool() then return end
+    redrawAt = RealTime() + REDRAW_EVERY / n
+    sheetAt = sheetAt % n + 1
+    drawSheet(sheets[sheetAt])
 end)
 
 -- An alpha-tested material over a render-target texture.
@@ -221,22 +230,32 @@ local function rtMaterial(name, rtName, rt, color2)
     return m
 end
 
+-- "decal:road", "tyretext:road": that livery's; without a name, the stock BMX's. Nil for
+-- any other role.
+local function lettering(role)
+    local kind, id = role:match("^(%l+):(.+)$")
+    kind = kind or role
+    if kind ~= "decal" and kind ~= "tyretext" then return nil end
+    id = id or "stock"
+    local full = kind .. ":" .. id
+    if not mats[full] then
+        fonts()
+        local sheet = BMX.Livery.Sheet(id, kind)
+        local rtName = "_rt_bmx_" .. kind .. "_" .. id
+        local rt = GetRenderTargetEx(rtName, sheet.w, sheet.h, RT_SIZE_LITERAL, MATERIAL_RT_DEPTH_NONE,
+            0, 0, IMAGE_FORMAT_RGBA8888)
+        local rec = { rt = rt, sheet = sheet }
+        drawSheet(rec)
+        sheets[#sheets + 1] = rec
+        -- ...and once more at the next frame's start: this can be inside a vehicle's Draw
+        sheetAt, redrawAt = #sheets - 1, 0
+        mats[full] = rtMaterial("bmx_" .. kind .. "_" .. id, rtName, rt)
+    end
+    mats[role] = mats[full]
+    return mats[full]
+end
+
 function BM.Material(role, col)
-    if role == "decal" then
-        if not mats.decal then
-            drawDecal()
-            decalDrawn = RealTime() + 10
-            mats.decal = rtMaterial("bmx_decal", "_rt_bmx_decal", decalRT)
-        end
-        return mats.decal
-    end
-    if role == "tyretext" then
-        if not mats.tyretext then
-            drawTyreText()
-            mats.tyretext = rtMaterial("bmx_tyretext", "_rt_bmx_tyretext", tyreRT)
-        end
-        return mats.tyretext
-    end
     if role == "paint" then
         col = col or Color(200, 40, 40)
         -- By the colour itself first: a frame's every paint bucket asked by formatting
@@ -257,6 +276,8 @@ function BM.Material(role, col)
     end
     local m = mats[role]
     if not m then
+        m = lettering(role)
+        if m then return m end
         local r = ROLE[role] or ROLE.black
         m = makeMat("bmx_" .. role, r[1], r[2], r[3], r[4])
         mats[role] = m
@@ -396,6 +417,19 @@ local function buildJob(key, opt)
         local out = { groups = {}, layout = layout, stats = G.Stats(M) }
         job.partial = out
         local fmt = BM.Material("black")
+        -- What is written on this vehicle, made now, a texture a slice: the frame that first
+        -- draws it finds them made.
+        local livery = opt.livery or BMX.Livery.Id(nil, opt.kind)
+        for _, role in ipairs({ "decal", "tyretext" }) do
+            local worn = false
+            for _, g in pairs(M.groups) do
+                for _, b in ipairs(g) do worn = worn or b.mat == role end
+            end
+            if worn then
+                BM.Material(role .. ":" .. livery)
+                coroutine.yield()
+            end
+        end
         local VS = G.VS
         local pool, verts = {}, {}
         -- Each distinct normal's tangent frame, as numbers: FN[s..s+8] = the normal,
@@ -407,7 +441,9 @@ local function buildJob(key, opt)
             local list = {}
             out.groups[gname] = list
             for _, b in ipairs(M.groups[gname]) do
-                local entry = { mat = b.mat, detail = b.detail, meshes = {} }
+                local lettered = b.mat == "decal" or b.mat == "tyretext"
+                local entry = { mat = lettered and b.mat .. ":" .. livery or b.mat, detail = b.detail,
+                                lettered = lettered, meshes = {} }
                 list[#list + 1] = entry
                 local f, tris = b.f, b.tris
                 local chunks = math.ceil(tris / MAX_TRIS)
@@ -563,8 +599,22 @@ end
 function BM.Quiet()
     return quietUntil ~= nil and FrameNumber ~= nil and FrameNumber() <= quietUntil
 end
+-- The FIRST of those frames too. A slice is taken in Think, before the rider is drawn, so
+-- the solve asked for quiet when the slice of its own frame was already spent: the first
+-- rides that went over 16.7 ms on 2026-12-22 (fixie, city, penny, dirt bike) each had a
+-- 2-8 ms slice beside their 47-78 skeleton poses. So whoever asks for a slice looks first
+-- whether the local player has just got on something.
+local ridden
+local function mountedJustNow()
+    local ply = LocalPlayer and LocalPlayer()
+    local bike = IsValid(ply) and BMX.LocalBike and BMX.LocalBike(ply) or nil
+    if bike == ridden then return end
+    ridden = bike
+    if bike then BM.QuietFor(3) end
+end
 function BM.SliceBudget()
     if arrivedFrame and FrameNumber and arrivedFrame == FrameNumber() then return 0 end
+    mountedJustNow()
     if BM.Quiet() then return 0 end
     local budget = math.max(cvBudget:GetFloat(), 0.5)
     local ft = FrameTime and FrameTime() or 0
@@ -661,6 +711,9 @@ function BM.Get(k, radius, kind, opt)
         key = string.format("%s/%s/%.2f/%.2f/%s", kind, key, opt and opt.wheelbase or 0,
             opt and opt.rearRadius or 0, seat and string.format("%.2f,%.2f,%.2f", seat[1], seat[2], seat[3]) or "")
     end
+    -- what is written on it: a name of its own in the key only when it is not the model's own
+    local livery = BMX.Livery.Id(opt and opt.livery, kind)
+    if livery ~= BMX.Livery.Id(nil, kind) then key = key .. "/" .. livery end
     local m = models[key]
     if m and m.ready then m.usedAt = RealTime() BM.Sweep() return m end
     if m and m.failed then return nil end
@@ -674,11 +727,11 @@ function BM.Get(k, radius, kind, opt)
         return nil
     end
     if not m then
-        local build = { k = k, radius = radius, barBack = barBack }
+        local build = { k = k, radius = radius, barBack = barBack, livery = livery }
         if kind and kind ~= "bmx" then
             build = {}
             for kk, v in pairs(opt or {}) do build[kk] = v end
-            build.kind, build.k, build.radius = kind, k, radius
+            build.kind, build.k, build.radius, build.livery = kind, k, radius, livery
         end
         seq = seq + 1
         m = { job = buildJob(key, build), seq = seq, key = key }
@@ -904,7 +957,7 @@ function BM.DrawGroup(model, name, mtx, paint, lod)
     if not list then return end
     cam.PushModelMatrix(mtx)
     for _, e in ipairs(list) do
-        if not (e.detail and (lod or 0) >= 2) then
+        if not (e.detail and (lod or 0) >= 2) and not (e.lettered and not cvLettering:GetBool()) then
             render.SetMaterial(BM.Material(e.mat, paint))
             for _, m in ipairs(e.meshes) do m:Draw() end
         end

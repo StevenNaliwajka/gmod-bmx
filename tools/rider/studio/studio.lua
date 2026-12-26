@@ -150,6 +150,37 @@ if SCEN == "carry" then
     io.write(J.encode({ id = ID, pose = "carry", model = #drawn > 0, meshes = meshes, shots = shots, errors = cl.errors }), "\n")
     os.exit(0)
 end
+-- LOCK: the bike lock in hand (weapon_bmx_lock), on the same player with the right arm held
+-- out ahead, as the "pistol" hold has it (the fingers stay as the standing capture has them).
+if SCEN == "lock" then
+    local ply = cl:player("Holder")
+    ply._skel = SR.load("kleiner_standing")
+    ply:SetPos(E.Vector(0, 0, 0))
+    ply._eyeAngles = E.Angle(0, 0, 0)
+    cl.localPlayer = sv:player("Looker")
+    local wep = setmetatable({ GetOwner = function() return ply end, DrawModel = function() end },
+        { __index = cl.sweps.weapon_bmx_lock })
+    ply:InvalidateBoneCache(); ply:SetupBones()
+    local function at(n) return ply:GetBoneMatrix(ply:LookupBone(n)):GetTranslation() end
+    local limb = B.RiderLimbs[3]
+    ply.bmxIK = {}
+    B.RiderSolveLimb(ply, limb, at(limb.root) + E.Vector(19, 3, -4), E.Vector(-0.2, -0.6, -1):GetNormalized())
+    ply:InvalidateBoneCache(); ply:SetupBones()
+    B.RiderAimBone(ply, ply:LookupBone(limb.eff), ply:LookupBone(limb.eff), ply:LookupBone("ValveBiped.Bip01_R_Finger2"), E.Vector(1, 0, 0))
+    ply:InvalidateBoneCache(); ply:SetupBones()
+    local function draw() drawn, tubes = {}, {} wep:DrawWorldModel() end
+    for _ = 1, 8000 do draw() if #drawn > 0 then break end end    -- (the model builds)
+    local out = {}
+    for i, b in ipairs(ply._skel.BONES) do
+        local m = ply:GetBoneMatrix(i)
+        local t, f, r, u = m:GetTranslation(), m:GetForward(), m:GetRight(), m:GetUp()
+        out[b[1]] = { t.x, t.y, t.z, f.x, f.y, f.z, -r.x, -r.y, -r.z, u.x, u.y, u.z }
+    end
+    draw()
+    io.write(J.encode({ id = ID, pose = "lock", model = #drawn > 0, meshes = meshes, errors = cl.errors, shots = {
+        { label = "the lock in hand", bones = out, drawn = drawn, tubes = tubes, targets = {}, ent = { 0, 0, 0, 0, 0, 0 }, fwd = { 1, 0, 0 } } } }), "\n")
+    os.exit(0)
+end
 if def.worn then
     -- WORN (the skates): the player is the vehicle.
     local ply = cl:player("Skater")

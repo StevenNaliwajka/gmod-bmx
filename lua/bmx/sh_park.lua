@@ -77,8 +77,8 @@ local TRANS_DEG = 70
 local TRANS_N = 16
 local TRANS_N_BOWL = 8
 
--- Surface colours by key; cl_park.lua reads these. Plain tables: this file
--- loads on the server too, where there is no Color.
+-- Surface colours by key; cl_park.lua reads these, and cl_park_detail.lua adds
+-- its own. Plain tables: this file loads on the server too, where there is no Color.
 P.Colors = {
     wood   = { 168, 126, 82 },
     deck   = { 150, 152, 158 },
@@ -528,6 +528,99 @@ shape("dropin", "Drop-in deck", HEIGHT_NAMES, function(G, f, v)
 end)
 
 --------------------------------------------------------------------------
+-- Street furniture: a bench, a picnic table and a jersey barrier. Each is as
+-- high as the real thing in every size (the size is how LONG it is), and
+-- every edge tagged has air beside it all the way down past where a wheel
+-- hangs on a peg grind (tests/test_park.lua holds a bike to each of them).
+--------------------------------------------------------------------------
+
+-- A box off the floor: its underside can be seen, so it is drawn too.
+local function slab(G, x0, y0, z0, x1, y1, z1, key)
+    box(G, x0, y0, z0, x1, y1, z1, key)
+    addFace(G, key, { { x0, y0, z0 }, { x1, y0, z0 }, { x1, y1, z0 }, { x0, y1, z0 } })
+end
+
+-- `prof`, a convex polygon in (y, z), extruded along x: prism() the other way
+-- round. `only` picks the edges to draw as it does there; `hullProf` is a hull
+-- that differs from what is drawn. The ends are drawn as four-sided faces: the
+-- profile has an even number of points, listed so that the first and the last
+-- are across from each other, and so on up.
+local function beam(G, prof, x0, x1, key, only, hullProf)
+    local pts = {}
+    for _, p in ipairs(hullProf or prof) do
+        pts[#pts + 1] = { x0, p[1], p[2] }
+        pts[#pts + 1] = { x1, p[1], p[2] }
+    end
+    addHull(G, pts)
+    local n = #prof
+    for i = 1, n do
+        local a, b = prof[i], prof[i % n + 1]
+        if not only or only[i] then
+            addFace(G, key, { { x0, a[1], a[2] }, { x0, b[1], b[2] }, { x1, b[1], b[2] }, { x1, a[1], a[2] } })
+        end
+    end
+    for i = 1, n / 2 - 1 do
+        local a, b, c, d = prof[i], prof[i + 1], prof[n - i], prof[n + 1 - i]
+        for _, x in ipairs({ x0, x1 }) do
+            addFace(G, key, { { x, a[1], a[2] }, { x, b[1], b[2] }, { x, c[1], c[2] }, { x, d[1], d[2] } })
+        end
+    end
+end
+
+-- Where the legs of a piece `half` long either side of its middle stand: one
+-- `inset` from each end and the rest evenly between, no more than `every` apart.
+local function legsAt(half, inset, every)
+    local a = half - inset
+    local n = max(1, math.ceil(2 * a / every))
+    local xs = {}
+    for i = 0, n do xs[#xs + 1] = -a + 2 * a * i / n end
+    return xs
+end
+
+shape("bench", "Bench", nil, function(G, f)
+    local L, w, h, t = 96 * f, 9, 18, 3
+    slab(G, -L / 2, -w, h - t, L / 2, w, h, "wood")
+    -- concrete legs, set in from the seat's edges so a wheel hangs clear of them
+    for _, x in ipairs(legsAt(L / 2, 12, 76)) do box(G, x - 4, -w + 3, 0, x + 4, w - 3, h - t, "deck") end
+    for _, y in ipairs({ -w, w }) do tag(G, "ledge", { -L / 2, y, h }, { L / 2, y, h }) end
+end)
+
+shape("picnictable", "Picnic table", nil, function(G, f)
+    local L = 96 * f
+    local top, topW, seat, in0, in1 = 30, 15, 17, 24, 34
+    slab(G, -L / 2, -topW, top - 2, L / 2, topW, top, "wood")
+    for _, s in ipairs({ -1, 1 }) do
+        slab(G, -L / 2, min(s * in0, s * in1), seat - 2, L / 2, max(s * in0, s * in1), seat, "wood")
+        tag(G, "ledge", { -L / 2, s * topW, top }, { L / 2, s * topW, top })
+        tag(G, "ledge", { -L / 2, s * in1, seat }, { L / 2, s * in1, seat })
+    end
+    -- steel frames: a beam that carries both seats, and two legs leaning in to the top
+    for _, x in ipairs(legsAt(L / 2, 14, 76)) do
+        slab(G, x - 1.5, -in1 + 2, seat - 5, x + 1.5, in1 - 2, seat - 2, "metal")
+        for _, s in ipairs({ -1, 1 }) do
+            beam(G, { { s * 23, 0 }, { s * 11, top - 2 }, { s * 7, top - 2 }, { s * 19, 0 } },
+                x - 1.2, x + 1.2, "metal", { [1] = true, [3] = true })
+        end
+    end
+end)
+
+-- The barrier's side is three planes: a kerb, a flare and a steep face. The
+-- steep face's hull runs on down inside the flare on its own line, for the
+-- reason a ramp's strips do (SEAM_BURY, above): butted on top of the flare,
+-- its bottom edge was a line across the surface a wheel climbs.
+shape("jerseybarrier", "Jersey barrier", nil, function(G, f)
+    local L, H = 120 * f, 32
+    local foot, kerb, waist, zw, top = 12, 3, 7, 13, 4
+    local k = (waist - top) / (H - zw)                      -- how far the steep face leans, y per z
+    beam(G, { { foot, 0 }, { foot, kerb }, { waist, zw }, { -waist, zw }, { -foot, kerb }, { -foot, 0 } },
+        -L / 2, L / 2, "deck", { [1] = true, [2] = true, [4] = true, [5] = true })
+    beam(G, { { waist, zw }, { top, H }, { -top, H }, { -waist, zw } },
+        -L / 2, L / 2, "deck", { [1] = true, [2] = true, [3] = true },
+        { { waist + k * zw, 0 }, { top, H }, { -top, H }, { -waist - k * zw, 0 } })
+    for _, y in ipairs({ -top, top }) do tag(G, "ledge", { -L / 2, y, H }, { L / 2, y, H }) end
+end)
+
+--------------------------------------------------------------------------
 -- Parameters
 --------------------------------------------------------------------------
 local function clampInt(n, lo, hi)
@@ -801,8 +894,20 @@ P.Presets = {
               { "bank", 3, 1, 0, 80 } },
         },
     },
+    city_spot = {
+        label = "City spot",
+        help = "Benches, picnic tables, jersey barriers, a hubba and a rail: what a city square leaves lying about.",
+        rows = {
+            { { "bench", 2 }, { "bench", 3, 1, 0, 90 }, { "ledge", 1, 1, 0, 90 }, { "bench", 1, 1, 0, 90 } },
+            { { "kicker", 1 }, { "picnictable", 2, 1, 0, 130 }, { "ledge", 2, 2, 0, 130 },
+              { "picnictable", 1, 1, 0, 90 } },
+            { { "jerseybarrier", 2 }, { "jerseybarrier", 2, 1, 0, 0 }, { "flatrail", 1, 1, 0, 130 },
+              { "jerseybarrier", 1, 1, 90, 110 } },
+            { { "bank", 1 }, { "hubba", 2, 1, 0, 130 }, { "jerseybarrier", 3, 1, 0, 130 } },
+        },
+    },
 }
-P.PresetOrder = { "street_plaza", "vert_ramp", "dirt_line" }
+P.PresetOrder = { "street_plaza", "vert_ramp", "dirt_line", "city_spot" }
 
 local ROW_GAP, PIECE_GAP = 120, 60
 

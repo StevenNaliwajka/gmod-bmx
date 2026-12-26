@@ -8,10 +8,16 @@
 --        wb=48 r=13.8 rr=6 seat=-12.9,0,22.2 k=1.23
 --   python3 tools/bike/preview.py bike.txt out.png [view]
 --
+-- The lettering goes with it (lua/bmx/cl_livery.lua): the vertices of a "decal" or
+-- "tyretext" bucket carry their u and v after the normal, and the sheets the livery draws
+-- them from are written as T, R, P and W lines (lettering.py reads them). `livery=cruiser`
+-- names one; otherwise it is the kind's own.
+--
 -- Runs the real builders in a stock Lua, the same code the client runs.
 local here = (arg and arg[0] or "tools/bike/export.lua"):match("^(.*)/[^/]*$") or "."
 local root = here .. "/../.."
 dofile(root .. "/lua/bmx/cl_bikegeo.lua")
+dofile(root .. "/lua/bmx/cl_livery.lua")
 local p = io.popen('ls "' .. root .. '/lua/bmx/" 2>/dev/null')
 for f in p:lines() do
     if f:match("^cl_geo_.*%.lua$") then dofile(root .. "/lua/bmx/" .. f) end
@@ -67,11 +73,35 @@ local function emit(prefix, t)
     end
 end
 emit("", L)
+-- The sheets: T role w h, then R (a region: its rectangle, its own units), then in it
+-- P (a shape: r g b, then x y ...) and W (words: r g b, the font's height, weight and
+-- slant, x y maxw align outline, the outline's r g b, then the words to the line's end).
+local function sheet(role, S)
+    io.write(string.format("T %s %d %d\n", role, S.w, S.h))
+    for _, r in ipairs(S.regions) do
+        io.write(string.format("R %g %g %g %g %g %g\n", r[1], r[2], r[3], r[4], r.vw, r.vh))
+        for _, op in ipairs(r.ops) do
+            if op[1] == "poly" then
+                local c, xy = op[2], {}
+                for _, p in ipairs(op[3]) do xy[#xy + 1] = string.format("%g %g", p.x, p.y) end
+                io.write(string.format("P %d %d %d %s\n", c.r, c.g, c.b, table.concat(xy, " ")))
+            elseif op[2] ~= "" then
+                local c, f, o = op[7], BMX.Livery.FONTS[op[3]], BMX.Livery.DARK
+                io.write(string.format("W %d %d %d %d %d %d %g %g %g %d %d %d %d %d %s\n", c.r, c.g, c.b, f.size, f.weight,
+                    f.italic and 1 or 0, op[4], op[5], op[6], op[8], op[9], o.r, o.g, o.b, op[2]))
+            end
+        end
+    end
+end
+local livery = BMX.Livery.Id(opt.livery, opt.kind)
+for _, role in ipairs({ "decal", "tyretext" }) do sheet(role, BMX.Livery.Sheet(livery, role)) end
 for _, g in ipairs(M.order) do
     for _, b in ipairs(M.groups[g]) do
+        local uv = b.mat == "decal" or b.mat == "tyretext"
         io.write(string.format("B %s %s %d %d\n", g, b.mat, b.detail and 1 or 0, #b.v))
         for _, v in ipairs(b.v) do
-            io.write(string.format("%.4f %.4f %.4f %.3f %.3f %.3f\n", v.p[1], v.p[2], v.p[3], v.n[1], v.n[2], v.n[3]))
+            io.write(string.format("%.4f %.4f %.4f %.3f %.3f %.3f", v.p[1], v.p[2], v.p[3], v.n[1], v.n[2], v.n[3]))
+            io.write(uv and string.format(" %.5f %.5f\n", v.u or 0, v.v or 0) or "\n")
         end
     end
 end

@@ -22,6 +22,7 @@ mistake it for a real one of its kind at a glance in game, it is not done.
     entities/bmx_base/cl_init.lua  DrawDetailed: places each group of a bike-
                                shaped model by one matrix
     tools/bike/export.lua, preview.py   render any kind offline (below)
+    tools/bike/sides.py, lettering.py  both sides square on, with what is written on them
     tools/bike/showcase.py, gallery.sh  the Workshop gallery's renders
 
 A kind registers itself:
@@ -95,7 +96,7 @@ Vectors; nested tables are fine):
 | `stemTop` | the turndown's pivot (default headT) |
 | `swingPivot`, `shock = { frame =, swing =, r = }` | rear suspension (`shock.on = "<link group>"`: its rear eye rides that link, not the swingarm) |
 | `links = { { group =, pivot =, tip = }, { ... } }`, `linkRange = { lo, hi }` | a four-bar rear end (a twin-link; a four-bar with its chainstay pivot ahead of the axle): each link turns about its `pivot` on the frame, its `tip` on the swingarm. The drawing solves it exactly for the rear axle's height (`BMX.BikeGeo.FourBar`, cl_geo_mtb.lua), within `linkRange` (the heights it reaches before a dead point; past them it is drawn stopped, as the fork's lowers are at `forkSlide`). `swingPivot` is then where the links' lines meet, for reference |
-| `forkSlide` | a telescopic fork's travel |
+| `forkSlide` | a telescopic fork's travel. With no `swingPivot` the bike is a hardtail (the trail bike): the frame sits on its rear axle and the fork takes up what the front wheel does that the rear one does not |
 | `bb2`, `gripS = { r =, l = }` | a second crankset and the stoker's grips (a tandem) |
 | `bellPivot`, `bellAxis` | the bell lever's hinge (G.parts.bell returns them) |
 | `stand` | where the kickstand hangs from |
@@ -117,8 +118,33 @@ the stand-in drawing puts them, and the feet, where the built model will.
 `alloy` (polished aluminium), `steel` (chain, rotors), `rubber` (tyres, grips),
 `gum` (tan skinwall), `seat` (black saddle), `plastic` (black nylon), `white`
 (white plastic), `wood` (maple veneer), `leather` (brown), `lens` (lamp glass),
-`redlens` (tail light, reflectors), `amber` (indicators), plus the BMX's `decal`
-and `tyretext`.
+`redlens` (tail light, reflectors), `amber` (indicators), plus the lettering's
+`decal` (frame graphics) and `tyretext` (the band `G.parts.wheel` puts on a tyre).
+
+## Lettering (liveries)
+
+What a vehicle has written on its frame and tyres is data: `L.all[<id>]` in
+`lua/bmx/cl_livery.lua`, lists of shapes and words with the tyre's size. A vehicle
+wears its registry entry's `livery`, else the one named like its id, else its
+model's, else `plain` (which names no size). To give a kind a graphic:
+
+1. Lay it on the surface in the builder. `G.parts.decalTube(M, group, path, section,
+   t0, t1, opt)` wraps both sides of a frame tube, its section given as the tube's
+   was (`{ r = }`, `{ hu =, hv =, oval = true }` or `{ hu =, hv =, rc = }`).
+   `G.parts.decalPatch(M, group, ni, nj, f, out, rect)` lies on any surface `f(u, v)`
+   (a shroud, a tank, a plate). Both stand 0.02 off the paint, turn the lettering so it
+   reads from outside, and are detail parts, so a bike far away skips them. Keep
+   clear of joints, bolts and anything standing on the tube.
+2. `python3 tools/bike/sides.py out.png model.txt` prints how many times longer than
+   tall the graphic came out. Draw it in cl_livery.lua at that shape.
+3. Look at both sides in the sheet it makes. The game's font is not there, so the
+   letters' own shapes are a stand-in; words too wide for their box are squeezed to
+   it in both.
+
+`tests/test_livery.lua` holds every vehicle to this: a livery of its own, a tyre size
+that is the registered wheel's, no mirrored word, and no graphic floating, buried or
+covered. The two textures (half a megabyte each) are made while the model is built,
+and `bmx_lettering 0` leaves them all off.
 
 ## Shared parts
 
@@ -136,6 +162,28 @@ and `tyretext`.
   spline, tri, quad, grid, cap, bead, earclip, newModel; `G.vec`: V, add, sub,
   mul, dot, cross, len, norm, lerp, rot, madd, perp. Read their comments in
   cl_bikegeo.lua: winding is handled for you (normals decide).
+
+## The bike lock
+
+`ulock` (`cl_geo_odd.lua`) is no vehicle: one U-lock, in one group (`lock`), for every
+place a lock is seen. `BMX.DrawLockAt(o, across, legs)` (`cl_lock.lua`) draws it with its
+crossbar's middle at `o`; a locked vehicle, the hand, the view model, a dropped one and
+the icon studio all go through it. Where it sits on each vehicle is `BMX.LockAnchors`.
+`tests/lib/lockfit.lua` measures an anchor against a built model (the gap to the tyres,
+to the frame, to the cranks, and what is inside the closed lock); to look at one:
+
+    lua5.1 tools/bike/export.lua kind=moped > moped.txt
+    lua5.1 tools/bike/export_drawn.lua lock moped >> moped.txt
+    python3 tools/bike/showcase.py scene.json out.png
+
+## The rental kiosk
+
+`kiosk` (`cl_geo_kiosk.lua`) is the bike rental's cabinet and awning, in the entity's own
+space, built round the HL2 vending machine that is still `bmx_rental`'s model (its
+collision, and the size maps leave room for). `G.Kiosk` has its sizes; what is written and
+shown on its face is 2D (`cl_kiosk.lua`), on planes taken from the same table.
+`tests/test_kiosk.lua` holds that nothing of the old machine is outside it.
+`tools/bike/export_drawn.lua kiosk` writes the mesh for a render.
 
 ## Budget
 

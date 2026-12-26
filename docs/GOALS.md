@@ -15,12 +15,13 @@ document per competitor issue and per missing feature, the vehicle-suite plan
 
 ## Where it stands
 
-- The Workshop item was posted 2026-10-05, from a build that was not recorded
-  (its size lies between v1.0.0's and the combos commit's). 71 subscribers,
-  9 favourites, no comments and too few votes for a rating as of 2026-10-07.
-- `main` is **1.1.0** (see `CHANGELOG.md`), green on the test server.
-  **It is not on Steam.** The kit is built: `dist/BMX-Workshop-1.1.0.zip`.
-- Offline suite 352 tests, kit/release tests 38, headless suite 53 cases.
+- On Steam: **1.4.9** (published 2026-11-20). `main` is 1.4.11, and 1.5.0 is being built on
+  `release/1.5.0`; `CHANGELOG.md` says, for each version, whether it is on the Workshop.
+- The three Workshop items: BMX 3814420080, BMX (Mode) 3815470101, Petopia BMX Fall 3815469993.
+  How an update goes out: `docs/PUBLISHING.md`.
+- Which suite covers what, and the latest runs: `docs/TESTING.md`.
+- This list was written on 2026-10-07 against 1.1.0; the numbers in the sections below are
+  from then unless they carry a later date.
 
 ## P0: housekeeping now that it is live -- done
 

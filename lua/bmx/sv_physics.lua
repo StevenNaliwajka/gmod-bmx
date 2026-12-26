@@ -357,8 +357,15 @@ function BMX.PhysicsStep(ent, phys, dt)
         local w0, w1 = st.preAngV, phys:GetAngleVelocity()
         phys:SetAngleVelocity(w0 + (w1 - w0) * (CR.impactKeepSpin or 0))
         local v = phys:GetVelocity()
-        local zCap = max(st.preVel.z, 0) + (CR.impactPop or 0)
+        -- ONE IMPACT IS SEVERAL HITS: a goal's crossbar at the bars met the bike on two to four
+        -- ticks running, each of them gave it its own impactPop, and one ride in twenty went up
+        -- at 72 to 85 u/s instead of 33 to 47 (a real server, 2026-12-25). Hits less than
+        -- impactRun apart share the one.
+        local z0 = max(st.preVel.z, 0)
+        if CurTime() - (st.impactAt or -1e9) > (CR.impactRun or 0) then st.impactRose = 0 end
+        local zCap = z0 + max((CR.impactPop or 0) - (st.impactRose or 0), 0)
         if v.z > zCap then v.z = zCap end
+        st.impactRose = (st.impactRose or 0) + max(v.z - z0, 0)
         local nIn = imp.normal
         if nIn:LengthSqr() > 1e-6 then
             nIn = nIn:GetNormalized()
@@ -576,14 +583,17 @@ function BMX.PhysicsStep(ent, phys, dt)
     -- -- saturation alone is not enough, because a wheel sitting still under a
     -- locked brake is saturated and silent.
     ----------------------------------------------------------------------
-    local skid = false
-    for _, w in ipairs(wheels) do
+    -- And WHICH wheels, a bit each in the order of the vehicle's wheel list, for the marks
+    -- they leave (cl_effects.lua).
+    local skid = 0
+    for i, w in ipairs(wheels) do
         if w.onGround and w.saturation > 0.98
             and (abs(w.slipLong) + abs(w.slipLat)) > 45 then
-            skid = true
+            skid = skid + 2 ^ (i - 1)
         end
     end
-    if skid ~= ent:GetSkidding() then ent:SetSkidding(skid) end
+    if (skid > 0) ~= ent:GetSkidding() then ent:SetSkidding(skid > 0) end
+    if skid ~= ent:GetSkidWheels() then ent:SetSkidWheels(skid) end
 
     ----------------------------------------------------------------------
     -- 5. Ground state
@@ -691,6 +701,10 @@ function BMX.PhysicsStep(ent, phys, dt)
         end
         if steered then st.steer = steered.steer end
     else
+        -- The velocity it is coming down with, kept for the landing's sound: by the time
+        -- OnLanded runs, the rider's legs have taken everything past Crash.soakSpeed off
+        -- (4b), so a drop off a roof read as 250 u/s and never sounded like a hard landing.
+        st.airVel = vel
         st.airSince = st.airSince + dt
         if not st.airMode and st.airSince >= C.Air.engageDelay then
             st.airMode = true

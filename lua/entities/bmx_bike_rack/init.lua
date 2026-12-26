@@ -53,14 +53,14 @@ function ENT:Use(ply)
     if not IsValid(ply) or not ply:IsPlayer() then return end
     local what = BMX.Rack.Use(self, ply)
     local say = {
-        off      = "bikes are switched off on this server (bmx_allow_bikes 0).",
-        attached = "the rack is welded to the vehicle.",
-        loaded   = "bike loaded (" .. BMX.Rack.Count(self) .. " of " .. BMX.Rack.Capacity .. ").",
-        released = "bike let down.",
-        notyours = "the bikes on it are not yours to take off.",
-        nothing  = "nothing to load: put a bike beside the rack and use it.",
+        off      = BMX.L("bikes are switched off on this server (bmx_allow_bikes 0)."),
+        attached = BMX.L("the rack is welded to the vehicle."),
+        loaded   = BMX.L("bike loaded (%d of %d).", BMX.Rack.Count(self), BMX.Rack.Capacity),
+        released = BMX.L("bike let down."),
+        notyours = BMX.L("the bikes on it are not yours to take off."),
+        nothing  = BMX.L("nothing to load: put a bike beside the rack and use it."),
     }
-    ply:ChatPrint("[BMX] " .. (say[what] or ""))
+    BMX.Tell(ply, say[what] or "")
 end
 
 -- A COPY (the duplicator, a save) starts empty. The default copy merges this

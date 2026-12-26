@@ -1,5 +1,9 @@
 # G06 -- Air control: turn around on a quarter pipe, spine transfers
 
+> **Shipped in 1.2.0** (Workshop, 2026-10-08) and in every version since; its headless cases run
+> green in CI on each push. The notes below are from the day it was built: "not merged", "not run"
+> and "nobody has seen it" were true then. What changed later is in `CHANGELOG.md`.
+
 **Competitor:** [#6](https://github.com/luttje/gmod-bicycle/issues/6) (closed,
 shipped as "Advanced air control"). Off a quarter pipe, holding A/D turns you
 round to ride back down. Releasing W and pressing it again above the top of a

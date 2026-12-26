@@ -1,5 +1,9 @@
 # G26 -- High scores, leaderboards, and games to play
 
+> **Shipped** (Workshop, 2026-10-08) and in every version since; since then in the BMX (Mode) gamemode's own
+> repository, with its own headless run. The notes below are from the day it was built: "not merged", "not run"
+> and "nobody has seen it" were true then. What changed later is in `CHANGELOG.md`.
+
 **Competitor:** none. Tricks give no score at all.
 
 **Us today:** points and Tony Hawk combos with a HUD (`sv_combo.lua`,

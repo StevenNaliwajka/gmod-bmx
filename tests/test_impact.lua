@@ -63,6 +63,37 @@ T.test("impact: a post hit head-on stops the bike without flinging it", function
     T.ok(F.wheels(bike) ~= nil and bike:GetDriver() ~= nil, "rider still aboard")
 end)
 
+-- A crossbar at the bars, in the game: contact on several ticks running, and the pop of each
+-- one added to the last (up at 72 to 85 u/s, one ride in twenty).
+T.test("impact: a hit that goes on for several ticks pops the bike up once, not once a tick", function()
+    local function rideInto(run)
+        local sv, E, bike, phys = hitPost(true)
+        bike:Cfg().Crash.impactRun = run or bike:Cfg().Crash.impactRun
+        local top, up = -1e9, 0
+        for _ = 1, 4 do
+            sv:run(sv.world.dt)
+            local v = phys:GetVelocity()
+            top = math.max(top, v.z)
+            -- pressed on the bar still: VPhysics throws it up again
+            phys:SetVelocity(E.Vector(v.x, v.y, v.z + 60))
+            bike:NoteImpact({ Speed = 200, HitNormal = E.Vector(1, 0, 0), HitEntity = E.game.GetWorld() },
+                bike:Cfg().Crash)
+        end
+        sv:run(sv.world.dt)
+        return math.max(top, phys:GetVelocity().z), sv, E, bike, phys
+    end
+    local one, sv, E, bike, phys = rideInto()
+    T.between(one, -1e9, 60, "five hits in a row: fastest up, u/s")
+    T.between((rideInto(0)), 85, 1e9, "each with a pop of its own, as it was (the test can see the bug)")
+    -- The next one, after a moment, is a new impact and has its pop.
+    sv:run(0.6)
+    local z = math.max(phys:GetVelocity().z, 0)
+    phys:SetVelocity(E.Vector(100, 0, z + 60))
+    bike:NoteImpact({ Speed = 200, HitNormal = E.Vector(1, 0, 0), HitEntity = E.game.GetWorld() }, bike:Cfg().Crash)
+    sv:run(sv.world.dt)
+    T.between(bike.st.impactRose, 15, 25.1, "a later impact: up by its own pop, u/s")
+end)
+
 T.test("impact: without the soak the same hit throws the bike up (the test can see the bug)", function()
     local sv, E, bike, phys, z0 = hitPost(false)
     local rise = outcome(sv, bike, phys, z0)

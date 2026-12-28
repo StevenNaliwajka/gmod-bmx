@@ -587,6 +587,15 @@ local meanFrame
 -- once, at the collector's OWN pace: step 0 asks for no work beyond what is due, a Think's
 -- worth, and is asked again until two rounds have marked (the first may have begun during the
 -- build and still count it as alive), about a second. Nothing is collected in a frame.
+--
+-- NOT IN THE SECOND AFTER THE BUILD, THOUGH. Started as the build ended, its work fell in the
+-- dearest frames there are: the model's meshes going to the GPU (BM.Warm) and the rider's first
+-- poses. First spawns went from 12-13 ms to 14-18 (the dirt bike in the GPU gate's spawn bench,
+-- both runs of 2026-12-28, and seven sessions turn about). So it waits until no build, no
+-- warming and no first pose has happened for SETTLE_WAIT seconds; the heap grows ~20 MB in one.
+local SETTLE_WAIT = 1
+local lastWork = 0
+local function working() lastWork = RealTime and RealTime() or 0 end
 local settle
 local WEAK = { __mode = "v" }
 function BM.Settle()
@@ -594,6 +603,7 @@ function BM.Settle()
     settle.left, settle.seen[1] = 2, {}
 end
 local function settling()
+    if RealTime and RealTime() - lastWork < SETTLE_WAIT then return end
     if settle.seen[1] == nil then            -- (gone: a round has marked since it was made)
         settle.left = settle.left - 1
         if settle.left <= 0 then settle = nil return end
@@ -619,6 +629,7 @@ end)
 -- gate's spawn bench, runs 20-25: a 9.3 ms slice in the mini's). The build waits them out.
 local quietUntil
 function BM.QuietFor(frames)
+    working()
     if not FrameNumber then return end
     local f = FrameNumber() + (frames or 3)
     if not quietUntil or f > quietUntil then quietUntil = f end
@@ -662,6 +673,7 @@ end
 
 local function runSlice(key, m, ms)
     local job = m.job
+    working()
     local t0 = SysTime()
     sliceStart, deadline = t0, t0 + ms / 1000
     job.started = true
@@ -706,6 +718,7 @@ end
 function BM.Warm(m, ms)
     local q = m.warmQ
     if not q then return true end
+    working()
     local t0 = SysTime()
     local stop = t0 + ms / 1000
     render.OverrideColorWriteEnable(true, false)

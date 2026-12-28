@@ -407,6 +407,8 @@ T.test("bike model (client): after a build the collector's next round is started
     local had = rawget(E, "collectgarbage")
     local calls = {}
     E.collectgarbage = function(opt, n) calls[#calls + 1] = tostring(opt) .. " " .. tostring(n) end
+    local hadTime, now = rawget(E, "RealTime"), E.RealTime() + 10
+    E.RealTime = function() return now end
     collectgarbage("stop")          -- (rounds only where this test runs them)
     local ok, err = pcall(function()
         for _ = 1, 400 do think() end            -- (another test's build, if one was left)
@@ -418,8 +420,15 @@ T.test("bike model (client): after a build the collector's next round is started
         for _ = 1, 50000 do a = BM.Get(1, 10) if a then break end end
         T.ok(a, "built")
         T.eq(#calls, 0, "nor by the build")
+        -- not in the second after it: the meshes go to the GPU and the rider is first posed then
+        for _ = 1, 20 do now = now + 0.04 think() end
+        T.eq(#calls, 0, "nor in the 0.8 s after it")
+        BM.QuietFor(3)                            -- (somebody gets on: his first poses)
+        for _ = 1, 20 do now = now + 0.04 think() end
+        T.eq(#calls, 0, "nor in the 0.8 s after a rider got on")
+        now = now + 0.3
         for _ = 1, 20 do think() end
-        T.eq(#calls, 20, "started after it, a Think at a time")
+        T.eq(#calls, 20, "started after that, a Think at a time")
         for _, c in ipairs(calls) do T.eq(c, "step 0", "no work beyond what is due") end
         collectgarbage("collect") think()        -- the first round marks...
         T.eq(#calls, 21, "one more round")
@@ -428,7 +437,7 @@ T.test("bike model (client): after a build the collector's next round is started
         T.eq(#calls, 21, "then left alone")
     end)
     collectgarbage("restart")
-    E.collectgarbage = had
+    E.collectgarbage, E.RealTime = had, hadTime
     BM.Clear()
     if not ok then error(err, 0) end
 end)

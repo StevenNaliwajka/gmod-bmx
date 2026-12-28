@@ -173,13 +173,57 @@ local function dearest(tbl)
     return #out > 0 and table.concat(out, ", ") or "none"
 end
 
+-- WHAT A LONG FRAME WAS MADE OF. A frame is judged from one PostRender to the next, and in
+-- between come the wait for the screen, the server's ticks (a singleplayer game runs them on
+-- this same thread), this client's Think and the drawing. The marks below split it, and a
+-- userdata with a finaliser says when the collector ended a round in it: that is the step
+-- that looks at every Vector at once (docs/PERFORMANCE.md, round 6). The server half keeps
+-- the same for its ticks (camsweep_sv.lua) and adds them to the note: SysTime is one clock.
+local LONG = 0.010
+local function watchRounds()
+    if not newproxy then return end
+    local p = newproxy(true)
+    getmetatable(p).__gc = function() C.roundAt = SysTime() if C.watching then watchRounds() end end
+end
+if not C.watching then C.watching = true watchRounds() end
+hook.Add("Think", "camsweep_mark", function() C.thinkAt = SysTime() end)
+hook.Add("PreRender", "camsweep_mark", function() C.renderAt = SysTime() end)
+-- ...and what the engine was asked for in it: a sound, an effect, something made. Each is
+-- cheap to ask for; what it loads the first time is not, and is in no Lua's time.
+C.events = C.events or {}
+local function event(what) local E = C.events if #E < 40 then E[#E + 1] = { SysTime(), what } end end
+hook.Add("EntityEmitSound", "camsweep_mark", function(d) event("sound " .. tostring(d.SoundName)) end)
+hook.Add("OnEntityCreated", "camsweep_mark", function(e) event("made " .. (IsValid(e) and e:GetClass() or "?")) end)
+if not C.effect then
+    C.effect, C.play = util.Effect, sound.Play
+    util.Effect = function(name, ...) event("effect " .. tostring(name)) return C.effect(name, ...) end
+    sound.Play = function(name, ...) event("sound.Play " .. tostring(name)) return C.play(name, ...) end
+end
+local function eventsIn(from)
+    local out = {}
+    for _, e in ipairs(C.eventsWere or {}) do if #out < 10 then out[#out + 1] = string.format("%+.1f %s", (e[1] - from) * 1000, e[2]) end end
+    return #out > 0 and "; asked for: " .. table.concat(out, ", ") or ""
+end
+local function madeOf(from, to)
+    local th, re = C.thinkAt or from, C.renderAt or from
+    if th < from then th = from end
+    if re < th then re = th end
+    local lua = 0
+    for _, v in pairs(C.spent or {}) do lua = lua + v * 1000 end
+    return string.format("before Think %.1f, Think %.1f, drawing %.1f; BMX Lua %.1f%s", (th - from) * 1000, (re - th) * 1000, (to - re) * 1000,
+        lua, C.roundAt and C.roundAt >= from and C.roundAt <= to and string.format("; the client's collector ended a round at %+.1f", (C.roundAt - from) * 1000) or "") .. eventsIn(from)
+end
+
 -- After the frame is drawn: judge it.
 hook.Add("PostRender", "camsweep", function()
     local now = SysTime()
-    local dt = C.last and (now - C.last) or 0
+    local from = C.last or now
+    local dt = now - from
     C.last = now
     local spent = C.parts or {}
+    C.spent = spent
     C.parts = {}
+    C.eventsWere, C.events = C.events, {}
     if not cur then return end
     local pass, t = clock()
     if not pass then
@@ -212,6 +256,12 @@ hook.Add("PostRender", "camsweep", function()
         local ft = cur.ft[pass .. "|" .. stage] or {}
         cur.ft[pass .. "|" .. stage] = ft
         ft[#ft + 1] = dt
+        if dt > LONG then
+            cur.long = cur.long or {}
+            cur.long[#cur.long + 1] = { dt = dt, s = string.format("%.1f ms p%d %s t%.2f, client heap %.1f MB (%+.0f KB): %s (%s)", dt * 1000, pass, stage, t,
+                heap / 1024, dHeap, madeOf(from, now), dearest(spent)) }
+            net.Start("camsweep_long") net.WriteDouble(from) net.WriteDouble(now) net.SendToServer()
+        end
         -- a slow frame, noted with where it was and how long since a picture was taken
         if dt > 0.03 then
             cur.slow = cur.slow or {}
@@ -345,6 +395,11 @@ local function finish()
         r.id, pre, q(allFt, 0.5) * 1000, q(allFt, 0.95) * 1000, q(allFt, 1) * 1000, r.shots,
         r.engine10 and string.format(" | engine ten-minute frame %.1f ms (not judged)", r.engine10) or "")
     if r.slow then out[#out + 1] = "  slow frames: " .. table.concat(r.slow, "; ", 1, math.min(#r.slow, 8)) end
+    if r.long then
+        table.sort(r.long, function(a, b) return a.dt > b.dt end)
+        out[#out + 1] = string.format("  frames over %.0f ms: %d of %d, the longest:", LONG * 1000, #r.long, #allFt)
+        for i = 1, math.min(#r.long, 8) do out[#out + 1] = "    " .. r.long[i].s end
+    end
     -- Per pass: frames, the rider drawn and posed, worst cells.
     for pass = 1, r.passes do
         local P = PASSES[pass]
@@ -406,6 +461,9 @@ end)
 
 concommand.Add("camsweep_unhook", function()
     for _, h in ipairs({ "CreateMove", "PostPlayerDraw", "PostRender" }) do hook.Remove(h, "camsweep") end
+    for _, h in ipairs({ "Think", "PreRender", "EntityEmitSound", "OnEntityCreated" }) do hook.Remove(h, "camsweep_mark") end
+    if C.effect then util.Effect, sound.Play, C.effect, C.play = C.effect, C.play, nil, nil end
+    C.watching = nil
     if C.origChase then hook.Add("CalcView", "BMX.ChaseCam", C.origChase) C.origChase, C.chaseWrapped = nil, nil end
     for _, h in ipairs(C.wrappedHooks or {}) do hook.Add(h[1], h[2], h[3]) end
     C.wrappedHooks, C.hooksTimed = {}, nil

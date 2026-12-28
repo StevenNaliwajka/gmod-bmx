@@ -114,12 +114,13 @@ end
 
 -- `model`: the built model is drawn, as a client sees it a moment after the first sight; else
 -- the shapes that stand in for it while it builds.
-local function rideCost(id, speed, frames, warm, prev, files, model)
+local function rideCost(id, speed, frames, warm, prev, files, model, prepare)
     local sv, world = F.server()
     local cl = F.client(world)
     if model then MF.enable(cl) end
     for k, v in pairs(files or {}) do cl.files[k] = v end
     local E, B = cl.env, cl.env.BMX
+    if prepare then prepare(E) end
     world.dt = 1 / 60
     if prev then
         -- ridden first, in this client, and got off: on foot for a second
@@ -1006,6 +1007,14 @@ T.test("client perf: after joining, every sound is played once at volume 0 and s
         end
     end
     T.ok(want >= 10 and warmed["bmx/motor.wav"], "the motor's whine among " .. want)
+    -- (the base game's own, for a rider who meets the ground: read off a cold disk at the first
+    -- crash of a session, a 25-28 ms frame on a real client, 2026-12-28)
+    T.eq(#B.FallSounds, 13, "a body's hard and soft impacts")
+    for i, path in ipairs(B.FallSounds) do
+        T.ok(warmed[path], "warmed: " .. path)
+        T.eq(cl.patches[#cl.patches - 13 + i] and cl.patches[#cl.patches - 13 + i].path, path, "after our own, " .. i)
+    end
+    T.ok((want + 13) * 0.05 + 2 <= 7, "and those within ~7 s of joining")
     -- the riding sounds first: a bike spawned soon after joining found its rolling loop cold
     -- (a 28.4 ms frame, 23.6 ms of it PlayEx; GPU spawn bench, run 19)
     local rollPath = B.Sounds.roll and (B.Sounds.roll.variants and string.format(B.Sounds.roll.path, 1) or B.Sounds.roll.path)
@@ -1268,6 +1277,20 @@ T.test("client perf: the GPU gate's baseline lists every vehicle there is", func
         end
     end
     T.ok(n >= 21, n .. " vehicles")
+end)
+
+-- THE PLAYER'S OWN BIKE IS LAID OVER A LITTLE all the time it is ridden: drawn ahead of the
+-- network's lean (BMX.PredictRollOffset). The other scenes here ride a stranger's, upright, and
+-- did not see that every point of the frame then cost two Vectors more (a twin-link 691 a
+-- frame on a real client, 198 of them there; 2026-12-28).
+T.test("client perf: a bike drawn leaning makes hardly more Vectors a frame than one drawn upright", function()
+    local function leaning(E) E.BMX.PredictRollOffset = function() return 0.06 end end
+    for _, id in ipairs({ "twinlink", "stock", "trail" }) do
+        local up = rideCost(id, 150, 20, nil, nil, nil, true)
+        local over = rideCost(id, 150, 20, nil, nil, nil, true, leaning)
+        T.ok(over.made > 20, id .. ": counted")
+        T.ok(over.made <= up.made + 60, string.format("%s: %.0f a frame leaning, %.0f upright", id, over.made, up.made))
+    end
 end)
 
 -- What each of those was before 2026-12-27, and is now (tests/lib/udcount.lua has why it

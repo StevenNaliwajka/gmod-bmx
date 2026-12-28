@@ -1999,9 +1999,20 @@ function BMX.CarryTargets(bike)
         end
     end
     if moved then
+        -- (in numbers: a dozen points a frame, eight Vectors each on the way)
+        local px, py, pz = p:Unpack()
+        local fx, fy, fz = f:Unpack()
+        local rx, ry, rz = r:Unpack()
+        local ux, uy, uz = u:Unpack()
+        local ox, oy, oz = at.p:Unpack()
+        local ofx, ofy, ofz = at.f:Unpack()
+        local orx, ory, orz = at.r:Unpack()
+        local oux, ouy, ouz = at.u:Unpack()
         local function carry(v)
-            local d = v - at.p
-            return p + f * d:Dot(at.f) + r * d:Dot(at.r) + u * d:Dot(at.u)
+            local x, y, z = v:Unpack()
+            x, y, z = x - ox, y - oy, z - oz
+            local a, b, c = x * ofx + y * ofy + z * ofz, x * orx + y * ory + z * orz, x * oux + y * ouy + z * ouz
+            return Vector(px + fx * a + rx * b + ux * c, py + fy * a + ry * b + uy * c, pz + fz * a + rz * b + uz * c)
         end
         for _, t in ipairs({ bike.ikTargets or false, bike.ikTargetsStoker or false }) do
             if t then
@@ -2029,12 +2040,17 @@ function BMX.CarryTargets(bike)
         local s = BMX.VisualSteer(raw, bike.GetSpeedUPS and bike:GetSpeedUPS() or 0, bike:Cfg())
         local ds = (s - bars.steer) * (bars.sign or 1)
         if ds ~= 0 then
-            local ax, c, sn = bars.axis, math.cos(ds), math.sin(ds)
+            local c, sn = math.cos(ds), math.sin(ds)
+            local ax, ay, az = bars.axis:Unpack()
+            local bx, by, bz = bars.pivot:Unpack()
             for _, k in ipairs(bars.keys) do
                 local v = t[k]
                 if isvector(v) then
-                    local d = v - bars.pivot
-                    t[k] = bars.pivot + d * c + ax:Cross(d) * sn + ax * (ax:Dot(d) * (1 - c))
+                    local x, y, z = v:Unpack()
+                    x, y, z = x - bx, y - by, z - bz
+                    local d = (ax * x + ay * y + az * z) * (1 - c)
+                    t[k] = Vector(bx + x * c + (ay * z - az * y) * sn + ax * d, by + y * c + (az * x - ax * z) * sn + ay * d,
+                        bz + z * c + (ax * y - ay * x) * sn + az * d)
                 end
             end
             bars.steer = s

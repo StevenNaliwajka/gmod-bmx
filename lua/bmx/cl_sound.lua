@@ -51,6 +51,11 @@ function BMX.WarmSounds()
             list[#list + 1] = s.path
         end
     end
+    -- ...and the base game's own for a body that meets the ground: a rider's first crash of a
+    -- session plays them, the engine reads them off the disk then and there, and the whole
+    -- game waits. With a cold disk that was one 25-28 ms frame, 22 of them that read (the
+    -- dirt bike's first landing in the camera sweep, 2026-12-28).
+    for _, path in ipairs(BMX.FallSounds) do list[#list + 1] = path end
     -- THE SOUNDS A FIRST RIDE PLAYS FIRST: the rolling loops, the wind, the motors. Taken in
     -- name order, one every 0.2 s from 5 s after joining, the last was warm ~16 s in, and a
     -- bike spawned sooner had its rolling loop load inside its PlayEx: a 28.4 ms frame, 23.6
@@ -86,6 +91,9 @@ function BMX.WarmSounds()
         timer.Simple(0.5, function() patch:Stop() end)
     end)
 end
+BMX.FallSounds = {}
+for i = 1, 6 do BMX.FallSounds[i] = "physics/body/body_medium_impact_hard" .. i .. ".wav" end
+for i = 1, 7 do BMX.FallSounds[6 + i] = "physics/body/body_medium_impact_soft" .. i .. ".wav" end
 BMX.WarmFirst = { "roll", "roll_wheel", "wind", "freewheel", "motor", "engine", "engine2t",
     "chain", "engine_start", "engine2t_start", "skid", "skid_dirt", "grind", "grind_ledge" }
 hook.Add("InitPostEntity", "BMX.WarmSounds", function() timer.Simple(2, BMX.WarmSounds) end)

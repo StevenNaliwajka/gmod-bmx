@@ -354,6 +354,7 @@ BM.LayoutVectors = toVectors
 -- before the build ends.
 -- So nothing is forced: no step, no round, never collectgarbage("collect") (a whole
 -- heap in one frame). tests/test_contacts.lua holds the build's garbage to a budget.
+-- (What comes AFTER a build is another matter: BM.Settle.)
 
 -- THE FRAME'S BUDGET, KEPT BY THE BUILD ITSELF. Whoever runs a slice of a build sets
 -- the deadline (bmx_bike_build_ms from now); the build looks at the clock every few
@@ -575,7 +576,33 @@ end
 -- not halved every frame: 1.6 times it, and at least 8 ms.
 local BUSY_MIN, BUSY_RATIO = 0.008, 1.6
 local meanFrame
+
+-- THE ROUND AFTER A BUILD, STARTED THEN. The collector starts its next round when the heap has
+-- doubled since the last one ENDED, and one that ended while a model was being built counted
+-- the build's working set as alive: on a real client (2026-12-28) a heap of 12 MB, collected
+-- at about 25 as a rule, was left to 80-120 MB after a build. That is five times the riding
+-- between two rounds, and every Vector made in it is looked at in the round's one long step:
+-- 0.22 ms a MB, so 15-20 ms in one frame a few seconds after a bike was got (the twin-link's
+-- 18.0 ms in the GPU gate), against 4-7. So when a build ends the next round is started at
+-- once, at the collector's OWN pace: step 0 asks for no work beyond what is due, a Think's
+-- worth, and is asked again until two rounds have marked (the first may have begun during the
+-- build and still count it as alive), about a second. Nothing is collected in a frame.
+local settle
+local WEAK = { __mode = "v" }
+function BM.Settle()
+    settle = settle or { seen = setmetatable({}, WEAK) }
+    settle.left, settle.seen[1] = 2, {}
+end
+local function settling()
+    if settle.seen[1] == nil then            -- (gone: a round has marked since it was made)
+        settle.left = settle.left - 1
+        if settle.left <= 0 then settle = nil return end
+        settle.seen[1] = {}
+    end
+    collectgarbage("step", 0)
+end
 hook.Add("Think", "BMX.FrameMean", function()
+    if settle then settling() end
     local ft = FrameTime and FrameTime() or 0
     if ft > 0 then meanFrame = meanFrame and (meanFrame * 0.97 + ft * 0.03) or ft end
 end)
@@ -652,6 +679,7 @@ local function runSlice(key, m, ms)
         models[key] = res
         BM.LastBuilds[#BM.LastBuilds + 1] = st
         if #BM.LastBuilds > 32 then table.remove(BM.LastBuilds, 1) end
+        BM.Settle()
         -- WARMED BEFORE IT IS SHOWN (BM.Warm): the first frame that drew a finished model
         -- handed all its meshes to the GPU at once, ~17 MB for a BMX, a 30 ms frame on a
         -- real client (2026-11-08). They are drawn once each, invisibly, a slice a frame,

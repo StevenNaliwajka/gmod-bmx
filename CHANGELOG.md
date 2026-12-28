@@ -7,10 +7,13 @@ a Workshop update goes out only when the owner says so.
 
 ## 1.5.1 -- not on the Workshop yet
 
-**Dropped bikes lie still**
+**Fewer hitches, and dropped bikes lie still**
 
 - Bikes left in a heap always go to sleep: about 1 in 130 kept trembling where it lay and cost the server as much as a ridden one
 - A bike that lands on its nose no longer spins on the spot
+- Fixed a short hitch a few seconds after you spawn a kind of bike for the first time
+- Fixed a short hitch the first time you crash
+- Your own bike is lighter to draw while you ride
 
 ## 1.5.0 -- on the Workshop 2026-12-28
 

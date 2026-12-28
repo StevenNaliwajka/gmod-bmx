@@ -969,19 +969,30 @@ function ENT:DrawDetailed(model, S)
     -- and each was three or four Vectors on the way)
     local liftX, liftY, liftZ = S.lift0:Unpack()
     local e11, e12, e13, e14, e21, e22, e23, e24, e31, e32, e33, e34 = self:GetWorldTransformMatrix():Unpack()
+    -- (the body's roll in the same numbers: the player's own bike is drawn a little ahead of
+    -- the network's lean whenever it is ridden (BMX.PredictRollOffset), so it is hardly ever
+    -- 0, and as Vectors it was two more a point, 130 a frame on a twin-link)
+    local roll = S.bodyRoll
+    local rc, rs, cx, cy, cz, fx, fy, fz
+    if roll ~= 0 then
+        rc, rs = math.cos(roll), math.sin(roll)
+        cx, cy, cz = S.bodyC:Unpack()
+        fx, fy, fz = self:GetForward():Unpack()
+    end
     local function at0(m)
         local x, y, z = m:Unpack()
         x, y, z = x + liftX, y + liftY, z + liftZ
-        return e14 + e11 * x + e12 * y + e13 * z, e24 + e21 * x + e22 * y + e23 * z, e34 + e31 * x + e32 * y + e33 * z
+        x, y, z = e14 + e11 * x + e12 * y + e13 * z, e24 + e21 * x + e22 * y + e23 * z, e34 + e31 * x + e32 * y + e33 * z
+        if roll == 0 then return x, y, z end
+        x, y, z = x - cx, y - cy, z - cz            -- (rotAbout, in numbers)
+        local d = (fx * x + fy * y + fz * z) * (1 - rc)
+        return cx + (x * rc + (fy * z - fz * y) * rs + fx * d), cy + (y * rc + (fz * x - fx * z) * rs + fy * d),
+            cz + (z * rc + (fx * y - fy * x) * rs + fz * d)
     end
-    local function P0(m)
-        local p = Vector(at0(m))
-        return S.bodyRoll ~= 0 and rotAbout(p, S.bodyC, self:GetForward(), S.bodyRoll) or p
-    end
+    local function P0(m) return Vector(at0(m)) end
     -- The map of a frame pitched about its rear axle: a point through P0, then turned by `phi`
     -- about `right`, the rear axle (rA0) going to where the wheel is (rPos).
     local function pitched(rA0, phi, rPos)
-        if S.bodyRoll ~= 0 then return function(m) return turnTo(P0(m), rA0, right, phi, rPos) end end
         local ox, oy, oz = rA0:Unpack()
         local tx, ty, tz = rPos:Unpack()
         local ax, ay, az = right:Unpack()

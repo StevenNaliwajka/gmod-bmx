@@ -369,6 +369,7 @@ end)
 -- for every addon's allocations on a client-sized heap. The build now makes a fraction
 -- of the garbage (tests/test_contacts.lua holds it to a budget) and forces nothing: it
 -- is ready as soon as its meshes are, and never steps or runs the collector itself.
+-- (The round after it is only STARTED, once the build is over: the next test.)
 T.test("bike model (client): a build never runs the collector itself, and is ready as soon as its meshes are", function()
     local s = scene()
     enableMeshes(s)
@@ -387,6 +388,46 @@ T.test("bike model (client): a build never runs the collector itself, and is rea
         T.ok(a, "built")
         T.eq(#calls, 0, "the collector never stepped nor run by the build: " .. table.concat(calls, " "))
     end)
+    E.collectgarbage = had
+    BM.Clear()
+    if not ok then error(err, 0) end
+end)
+
+-- THE ROUND AFTER A BUILD. One that ended mid-build left the client's heap to grow to 80-120 MB
+-- before the next, and that one's long step was a 15-20 ms frame (2026-12-28). When a build is
+-- over the collector is asked to start, no work beyond what is due, until two rounds have
+-- marked, and then left alone.
+T.test("bike model (client): after a build the collector's next round is started, at its own pace, and then it is left alone", function()
+    local s = scene()
+    enableMeshes(s)
+    local E = s.cl.env
+    local BM = E.BMX.BikeMesh
+    local think = E.hook.GetTable().Think["BMX.FrameMean"]
+    BM.Clear()
+    local had = rawget(E, "collectgarbage")
+    local calls = {}
+    E.collectgarbage = function(opt, n) calls[#calls + 1] = tostring(opt) .. " " .. tostring(n) end
+    collectgarbage("stop")          -- (rounds only where this test runs them)
+    local ok, err = pcall(function()
+        for _ = 1, 400 do think() end            -- (another test's build, if one was left)
+        collectgarbage("collect") think() collectgarbage("collect") think() think()
+        calls = {}
+        think()
+        T.eq(#calls, 0, "nothing asked of it with no build")
+        local a
+        for _ = 1, 50000 do a = BM.Get(1, 10) if a then break end end
+        T.ok(a, "built")
+        T.eq(#calls, 0, "nor by the build")
+        for _ = 1, 20 do think() end
+        T.eq(#calls, 20, "started after it, a Think at a time")
+        for _, c in ipairs(calls) do T.eq(c, "step 0", "no work beyond what is due") end
+        collectgarbage("collect") think()        -- the first round marks...
+        T.eq(#calls, 21, "one more round")
+        collectgarbage("collect") think()        -- ...and the second
+        for _ = 1, 50 do think() end
+        T.eq(#calls, 21, "then left alone")
+    end)
+    collectgarbage("restart")
     E.collectgarbage = had
     BM.Clear()
     if not ok then error(err, 0) end

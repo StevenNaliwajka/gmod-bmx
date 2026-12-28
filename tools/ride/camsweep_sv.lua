@@ -12,6 +12,7 @@
 util.AddNetworkString("camsweep_code")
 util.AddNetworkString("camsweep_go")
 util.AddNetworkString("camsweep_result")
+util.AddNetworkString("camsweep_long")
 CAMSWEEP = CAMSWEEP or {}
 local SW = CAMSWEEP
 local function owner()
@@ -20,9 +21,76 @@ local function owner()
 end
 concommand.Add("camsweep_owner", function(p, _, args) if IsValid(p) then return end SW.owner = args[1] end)
 file.CreateDir("camsweep")
+-- THE SERVER'S SHARE OF A LONG FRAME (camsweep_cl.lua, madeOf). A singleplayer game runs its
+-- ticks between two frames, on the same thread, with a Lua of its own and that Lua's own
+-- collector. Every tick is kept for a few seconds: when it began and ended by this addon's
+-- first and last call in it, what the addon took, and whether the collector ended a round.
+-- The client says which stretch of time was a long frame; the ticks in it go into the result.
+SW.ticks, SW.longNotes = {}, {}
+local function tickRow()
+    local n = engine.TickCount()
+    local r = SW.ticks[#SW.ticks]
+    if not r or r.n ~= n then
+        r = { n = n, from = SysTime(), to = SysTime(), parts = {}, heap = collectgarbage("count") }
+        SW.ticks[#SW.ticks + 1] = r
+        if #SW.ticks > 400 then for _ = 1, 200 do table.remove(SW.ticks, 1) end end
+    end
+    return r
+end
+local function timed(name, fn)
+    return function(...)
+        local r = tickRow()
+        local t = SysTime()
+        local a, b, c, d, e = fn(...)
+        r.to = SysTime()
+        r.parts[name] = (r.parts[name] or 0) + r.to - t
+        return a, b, c, d, e
+    end
+end
+local function watchRounds()
+    if not newproxy then return end
+    local p = newproxy(true)
+    getmetatable(p).__gc = function() tickRow().round = SysTime() watchRounds() end
+end
+if not SW.timed then
+    SW.timed = true
+    watchRounds()
+    for ev, list in pairs(hook.GetTable()) do
+        for id, fn in pairs(list) do
+            if isstring(id) and id:sub(1, 3) == "BMX" then hook.Add(ev, id, timed(ev .. ":" .. id, fn)) end
+        end
+    end
+end
+local function timeVehicle(e)
+    for _, m in ipairs({ "Think", "PhysicsSimulate", "PhysicsCollide" }) do
+        if isfunction(e[m]) then e[m] = timed(m, e[m]) end
+    end
+end
+local function ticksIn(from, to)
+    local out = {}
+    for _, r in ipairs(SW.ticks) do
+        if r.to >= from and r.from <= to then
+            local lua, dear, dearest = 0, 0, "none"
+            for k, v in pairs(r.parts) do lua = lua + v if v > dear then dear, dearest = v, k end end
+            out[#out + 1] = string.format("tick at %+.1f: %.1f ms from its first BMX call to its last, BMX Lua %.1f (%s %.1f), server heap %.1f MB%s", (r.from - from) * 1000,
+                (r.to - r.from) * 1000, lua * 1000, dearest, dear * 1000, r.heap / 1024, r.round and string.format(", its collector ended a round at %+.1f", (r.round - from) * 1000) or "")
+        end
+    end
+    return #out > 0 and table.concat(out, "; ") or "no server tick in it"
+end
+net.Receive("camsweep_long", function(_, ply)
+    if ply ~= owner() then return end
+    local from, to = net.ReadDouble(), net.ReadDouble()
+    SW.longNotes[#SW.longNotes + 1] = { dt = to - from, s = string.format("%.1f ms: %s", (to - from) * 1000, ticksIn(from, to)) }
+end)
 net.Receive("camsweep_result", function(_, ply)
     if ply ~= owner() then return end
     file.Append("camsweep/result.txt", net.ReadString() .. "\n")
+    local L = SW.longNotes
+    SW.longNotes = {}
+    table.sort(L, function(a, b) return a.dt > b.dt end)
+    if #L > 0 then file.Append("camsweep/result.txt", "  the server in them:\n") end
+    for i = 1, math.min(#L, 8) do file.Append("camsweep/result.txt", "    " .. L[i].s .. "\n") end
 end)
 concommand.Add("camsweep_push", function(p)
     if IsValid(p) then return end
@@ -86,6 +154,7 @@ local function run(spec, passes)
         bike:SetPos(g + Vector(0, 0, 14))
         bike:SetAngles(Angle(0, 90, 0))
         bike:Spawn() bike:Activate()
+        timeVehicle(bike)
         SW.bike = bike
     end
     net.Start("camsweep_go")

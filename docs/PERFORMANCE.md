@@ -385,9 +385,23 @@ spawn. The one check over: the server in the scene "bike rack with 4 bikes + ren
 27.2 and 26.7 ms a second against a ceiling of 16.5. The scene drops four bikes 30 units apart,
 they fall into a heap, and the time is however long the heap takes to lie still: on the real
 server 0 to 31 ms a second from one drop to the next, over 15 in 6 of 48 drops with this
-build's wheel maths and in 6 of 48 with the last one's. Every bike was asleep 20 seconds on
-(384 of them watched that long). To make the scene say something: measure it once the bikes
-are asleep.
+build's wheel maths and in 6 of 48 with the last one's.
+
+### The gate again, with that scene measured once its bikes are asleep (2026-12-28, 359 of 360)
+
+The same addon (867d87a changes the bench only). The rack scene held: at rest after 27.0 s, then
+10.9 ms a second (ceiling 16.5). The wait is a check of its own, 30 seconds, and it found a fault
+older than this build: 6 of 768 bikes dropped in heaps on the real server were still awake after
+30 s, trembling where they lay (one hung up at 48.7 degrees, where 50 is fallen; pairs jammed
+together, each waking the other), each at a ridden bike's cost. 1.5.1 lets one sleep that has not
+left its spot for 3 seconds: 0 of 896. Its feature scenes all held on the same card, the rack's at
+rest after 10.1 s, then 9.7 ms a second.
+
+The one check over: a single 18.0 ms riding frame on the twinlink (ceiling 16.7), of about 12,000,
+p95 4.2 ms. Five more sweeps of it: 16.7, 12.7, 13.6, 13.3, 13.2 ms at worst. The sweep is the one
+part of the gate judged on a single run, on the longest of about 250,000 frames, and the frame
+over lands on another vehicle each time (dirt bike and skateboard on 2026-12-27, none in the run
+after). What is in such a frame is not known: the sweep notes only frames over 30 ms.
 
 ## Next round
 

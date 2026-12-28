@@ -141,8 +141,43 @@ local function measure(label, k)
     timer.Simple(7, k)
 end
 
+-- A SCENE OF THINGS LEFT LYING is measured once they lie: dropped vehicles are awake for as
+-- long as their heap takes to stop moving, which is another time every drop, and the
+-- server's cost was then that time and nothing else. Waits until every vehicle of the scene
+-- has been asleep for REST_HELD seconds together and writes how long after the drop that
+-- was. The wait is a check of its own, so it hides nothing: after REST_LIMIT the scene is
+-- measured as it is and the line says how many were still awake, which gate.py fails.
+local REST_HELD, REST_LIMIT = 1, 30
+local function atRest(label, dropped, k)
+    local since
+    local function look()
+        local awake, n = 0, 0
+        for _, e in ipairs(F.ents) do
+            if IsValid(e) and e.IsBMX then
+                n = n + 1
+                local phys = e:GetPhysicsObject()
+                if not IsValid(phys) or not phys:IsAsleep() then awake = awake + 1 end
+            end
+        end
+        local now = CurTime()
+        since = awake == 0 and (since or now) or nil
+        if since and now - since >= REST_HELD then
+            file.Append("probe/features_sv.txt", string.format("%-34s at rest after %.1f s\n", label, since - dropped))
+            return k()
+        end
+        if now - dropped >= REST_LIMIT then
+            file.Append("probe/features_sv.txt", string.format("%-34s NOT at rest after %.1f s: %d of %d awake\n", label, now - dropped, awake, n))
+            return k()
+        end
+        timer.Simple(0.1, look)
+    end
+    look()
+end
+
 local scenes = {}
-local function scene(label, setup, settle) scenes[#scenes + 1] = { label = label, setup = setup, settle = settle or 3 } end
+local function scene(label, setup, settle, rest)
+    scenes[#scenes + 1] = { label = label, setup = setup, settle = settle or 3, rest = rest }
+end
 
 scene("idle: addon loaded, nothing spawned", function() o:SetPos(g + Vector(-300, 0, 8)) o:SetEyeAngles(Angle(8, 0, 0)) end)
 local riding = { "stock", "cruiser", "mini", "road", "fixie", "city", "unicycle", "penny", "tandem", "dh",
@@ -180,7 +215,7 @@ scene("bike rack with 4 bikes + rental machine", function()
     spawnAt("bmx_bike_rack", g + Vector(0, -120, 4), Angle(0, 90, 0))
     spawnAt("bmx_rental", g + Vector(0, 120, 4), Angle(0, 180, 0))
     for i = 1, 4 do spawnAt(BMX.ClassFor("stock"), g + Vector(40, -180 + i * 30, 14)) end
-end, 4)
+end, 4, true)
 scene("16 parked vehicles in view", function()
     o:SetPos(g + Vector(-400, 0, 8)) o:SetEyeAngles(Angle(8, 0, 0))
     local kinds = { "stock", "road", "dirtbike", "emoto", "scooter", "tandem", "penny", "dh" }
@@ -201,8 +236,12 @@ local function nextScene()
         return
     end
     timer.Simple(1, function()
+        local dropped = CurTime()
         sc.setup()
-        timer.Simple(sc.settle, function() measure(sc.label, nextScene) end)
+        local function go() measure(sc.label, nextScene) end
+        timer.Simple(sc.settle, function()
+            if sc.rest then atRest(sc.label, dropped, go) else go() end
+        end)
     end)
 end
 nextScene()

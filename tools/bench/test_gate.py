@@ -4,6 +4,7 @@ and the judge fails each budget it should and nothing else. Stdlib only (ci-test
 import contextlib
 import io
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -146,6 +147,30 @@ class Judge(unittest.TestCase):
         slow = run_of(camsweep=CAM, spawns=SPAWNS, features=over.replace("281.2 fps", "230.0 fps"), features2=FEAT)
         self.assertEqual(failed(gate.judge(slow, self.base)), ["features 'riding stock': fps"],
                          "the second run excuses a server time, nothing else")
+
+    def test_a_scene_left_lying_is_judged_asleep_and_fails_when_it_never_sleeps(self):
+        name = gate.AT_REST[0]
+        server = name + " server  %s ms/s | Think 7.1, hook Think 1.0, PhysicsSimulate 0.4\n"
+        self.base["features"][name] = {"server": 12.42}
+        check = f"features '{name}': every vehicle asleep before it was measured"
+
+        def judged(rest, ms="9.06"):
+            run = run_of(camsweep=CAM, spawns=SPAWNS, features=FEAT + rest + server % ms)
+            return failed(gate.judge(run, self.base))
+        self.assertEqual(judged(name + " at rest after 11.3 s\n"), [])
+        self.assertEqual(judged(name + " NOT at rest after 30.0 s: 2 of 4 awake\n"), [check])
+        self.assertEqual(judged(""), [check], "a run that does not say fails")
+        self.assertEqual(judged(name + " at rest after 11.3 s\n", "16.90"),
+                         [f"features '{name}': server ms/s"], "asleep and dear still fails")
+        row = gate.parse_features(name + " NOT at rest after 30.0 s: 2 of 4 awake\n")[name]
+        self.assertEqual(row, {"rest_s": 30.0, "awake": "2 of 4 awake"})
+
+    def test_the_scenes_the_gate_expects_asleep_are_the_ones_the_bench_waits_for(self):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "probe_addon", "lua", "features_sv.lua")
+        with open(path, encoding="utf-8") as fh:
+            lua = fh.read()
+        waits = [m[1] for m in re.finditer(r'^scene\("([^"]+)".*?^end, [\d.]+(, true)?\)', lua, re.M | re.S) if m[2]]
+        self.assertEqual(sorted(waits), sorted(gate.AT_REST))
 
     def test_a_slow_box_is_said_and_excuses_nothing(self):
         slow = run_of(camsweep=CAM, spawns=SPAWNS,

@@ -17,6 +17,8 @@ What a run must hold (the budget, BUDGET below):
     features.txt   every scene's fps no more than FPS_DROP below the baseline's, and the
                    server's ms/s no more than SERVER_RISE above it (plus a small floor: an
                    idle 0.7 ms/s doubling is noise, not a regression)
+                   A scene of things left lying (AT_REST) is measured once they are asleep,
+                   and fails when they were not within the scene's limit (features_sv.lua)
     features2.txt  (when a server time was over) the same again: a server time fails only
                    when both runs were over; the rest is judged on the first
     riders.txt     (when present) N riders in view: fps no more than FPS_DROP below the
@@ -38,6 +40,9 @@ BUDGET = {
     "riders_max_ms": 33.4,   # many riders in view: no frame under 30 fps
 }
 
+# the scenes measured only once every vehicle in them is asleep (features_sv.lua, atRest)
+AT_REST = ("bike rack with 4 bikes + rental machine",)
+
 CAM_VEH = re.compile(r"^== (\S+): .*riding ([\d.]+) ms median, p95 ([\d.]+), max ([\d.]+)")
 CAM_ENGINE10 = re.compile(r"\| engine ten-minute frame ([\d.]+) ms \(not judged\)")
 CAM_PASS = re.compile(r"^\s+pass (\d+) \(([^)]*)\): (\d+) frames, rider drawn (\d+), posed (\d+), "
@@ -47,6 +52,7 @@ SPAWN = re.compile(r"^(\S+)\s+(\d+) frames \| median ([\d.]+) p95 ([\d.]+) max (
 FEAT_CL = re.compile(r"^(.+?): (\d+) frames, ([\d.]+) fps \| frame ms median ([\d.]+) p95 ([\d.]+) "
                      r"p99 ([\d.]+) max ([\d.]+)")
 FEAT_SV = re.compile(r"^(.+?)\s+server\s+([\d.]+) ms/s")
+FEAT_REST = re.compile(r"^(.+?)\s+(NOT )?at rest after ([\d.]+) s(?:: (.*))?$")
 CLEARED = re.compile(r"^\(cleared before the first scene: (.*)\)$", re.M)
 
 
@@ -90,7 +96,8 @@ def parse_spawns(text):
 
 
 def parse_features(text):
-    """{scene: {fps, p95, max, server}}: the client lines and the server lines, joined."""
+    """{scene: {fps, p95, max, server}}: the client lines and the server lines, joined.
+    An AT_REST scene also has rest_s, and awake ("2 of 4 awake") when it never came to rest."""
     out = {}
     for line in text.splitlines():
         if line.startswith(" "):
@@ -98,6 +105,13 @@ def parse_features(text):
         m = FEAT_SV.match(line)
         if m:
             out.setdefault(m[1].strip(), {})["server"] = float(m[2])
+            continue
+        m = FEAT_REST.match(line)
+        if m:
+            row = out.setdefault(m[1].strip(), {})
+            row["rest_s"] = float(m[3])
+            if m[2]:
+                row["awake"] = m[4] or "some awake"
             continue
         m = FEAT_CL.match(line)
         if m:
@@ -229,6 +243,12 @@ def judge(run, baseline, budget=BUDGET):
                 check(f"{key} '{scene}': server ms/s", best <= ceil,
                       f"{f['server']:.2f}" + (f", again {second:.2f}" if second is not None else "")
                       + f" (baseline {b['server']:.2f}, ceiling {ceil:.2f})")
+            if key == "features" and scene in AT_REST:
+                rest = f.get("rest_s")
+                check(f"features '{scene}': every vehicle asleep before it was measured",
+                      rest is not None and "awake" not in f,
+                      "the run does not say (an older features_sv.lua?)" if rest is None
+                      else f"after {rest:.1f} s" + (f", {f['awake']}" if "awake" in f else ""))
             if key == "riders" and "max" in f:
                 check(f"riders '{scene}': longest frame", f["max"] < B["riders_max_ms"],
                       f"{f['max']:.1f} ms (budget {B['riders_max_ms']})")

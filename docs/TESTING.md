@@ -232,7 +232,9 @@ listen server (`sp.sh riders`); `tools/bench/gate.py` judges them against the bu
 header and `tools/bench/baseline.json` (any frame with the rider off the bike, any drawn
 rider unposed, any riding or first-spawn frame over 16.7 ms, a scene more than 15% slower
 than the baseline or its server cost more than 25% + 1 ms/s up, a vehicle or kind that did
-not run). The judge's own tests (`tools/bench/test_gate.py`, `test-gate-claim.sh`) run in
+not run). The bike rack's scene, four bikes dropped beside it, is measured once all four are
+asleep: how long they take to lie still is another time every drop, and it is a check of its
+own (30 seconds, features_sv.lua's `atRest`), so a bike that never sleeps fails. The judge's own tests (`tools/bench/test_gate.py`, `test-gate-claim.sh`) run in
 `ci-test.sh`. Record a new baseline only from a run you have read:
 `python3 tools/bench/gate.py baseline bench-out > tools/bench/baseline.json`.
 

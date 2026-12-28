@@ -15,8 +15,8 @@ document per competitor issue and per missing feature, the vehicle-suite plan
 
 ## Where it stands
 
-- On Steam: **1.4.9** (published 2026-11-20). `main` is 1.4.11, and 1.5.0 is being built on
-  `release/1.5.0`; `CHANGELOG.md` says, for each version, whether it is on the Workshop.
+- On Steam: **1.5.0** (published 2026-12-28), which is `main`; `CHANGELOG.md` says, for each
+  version, whether it is on the Workshop.
 - The three Workshop items: BMX 3814420080, BMX (Mode) 3815470101, Petopia BMX Fall 3815469993.
   How an update goes out: `docs/PUBLISHING.md`.
 - Which suite covers what, and the latest runs: `docs/TESTING.md`.

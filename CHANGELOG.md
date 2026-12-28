@@ -5,7 +5,7 @@ The top entry is always the version in `lua/autorun/bmx_init.lua`
 Workshop has it yet, because `main` and the test server move ahead of Steam:
 a Workshop update goes out only when the owner says so.
 
-## 1.5.0 -- not on the Workshop yet
+## 1.5.0 -- on the Workshop 2026-12-28
 
 **A trail bike, sounds for everything, a new trick display, parks that look built, and time trials**
 
@@ -53,9 +53,9 @@ Fixed
 - The BMX Park tool showed raw text like #tool.bmx_park.left instead of its instructions
 - `bmx_hud 0` hides trick names and the combo too, as it always said
 
-1.4.10 and 1.4.11 are not on the Workshop either, so the next update carries all three.
+The Workshop went from 1.4.9 to this one: it carries 1.4.10 and 1.4.11 too.
 
-## 1.4.11 -- not on the Workshop yet
+## 1.4.11 -- on the Workshop 2026-12-28, with 1.5.0
 
 **Three more downhill bikes, stamina off, and your body in first person**
 
@@ -67,7 +67,7 @@ Fixed
 - First-person body view: Options > BMX > Camera > First-person body (`bmx_cam_body 1`) with first person on. You see your own arms, legs and tricks from the rider's eyes, and your head is still there for everyone else (credit: yermachello)
 - Full-body first-person addons (such as FPV System) no longer leave the rider headless or the camera in the wrong place while riding: with one on, BMX's first person switches to the body view by itself
 
-## 1.4.10 -- not on the Workshop yet
+## 1.4.10 -- on the Workshop 2026-12-28, with 1.5.0
 
 **Skateboard: the 1.4.9 tricks, fixed in the real game**
 

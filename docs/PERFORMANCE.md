@@ -378,6 +378,17 @@ used again. Every vehicle is drawn, and every rider posed, as before to the last
 `tools/bench/client_frame.lua --udata` lists them by line, and tests/test_perf_client.lua holds
 each vehicle to a budget ("riding makes a few hundred Vectors ...").
 
+### The gate on this build (656cb89, 2026-12-27, 359 of 360)
+
+No vehicle's longest riding frame is over 16.7 ms (14.9, the e-moto; it was 16.9), nor any first
+spawn. The one check over: the server in the scene "bike rack with 4 bikes + rental machine",
+27.2 and 26.7 ms a second against a ceiling of 16.5. The scene drops four bikes 30 units apart,
+they fall into a heap, and the time is however long the heap takes to lie still: on the real
+server 0 to 31 ms a second from one drop to the next, over 15 in 6 of 48 drops with this
+build's wheel maths and in 6 of 48 with the last one's. Every bike was asleep 20 seconds on
+(384 of them watched that long). To make the scene say something: measure it once the bikes
+are asleep.
+
 ## Next round
 
 Run the loop again when: a vehicle gets a new moving part (anything drawn per frame

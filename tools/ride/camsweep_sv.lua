@@ -41,8 +41,11 @@ local function timed(name, fn)
     return function(...)
         local r = tickRow()
         local t = SysTime()
+        -- (the longest stretch with nothing of ours running, and between which two calls:
+        -- that time is the engine's, or a wait it was in)
+        if t - r.to > (r.gap or 0) then r.gap, r.gapIn = t - r.to, (r.last or "the tick's start") .. " and " .. name end
         local a, b, c, d, e = fn(...)
-        r.to = SysTime()
+        r.to, r.last = SysTime(), name
         r.parts[name] = (r.parts[name] or 0) + r.to - t
         return a, b, c, d, e
     end
@@ -72,8 +75,8 @@ local function ticksIn(from, to)
         if r.to >= from and r.from <= to then
             local lua, dear, dearest = 0, 0, "none"
             for k, v in pairs(r.parts) do lua = lua + v if v > dear then dear, dearest = v, k end end
-            out[#out + 1] = string.format("tick at %+.1f: %.1f ms from its first BMX call to its last, BMX Lua %.1f (%s %.1f), server heap %.1f MB%s", (r.from - from) * 1000,
-                (r.to - r.from) * 1000, lua * 1000, dearest, dear * 1000, r.heap / 1024, r.round and string.format(", its collector ended a round at %+.1f", (r.round - from) * 1000) or "")
+            out[#out + 1] = string.format("tick at %+.1f: %.1f ms from its first BMX call to its last, BMX Lua %.1f (%s %.1f), server heap %.1f MB%s%s", (r.from - from) * 1000,
+                (r.to - r.from) * 1000, lua * 1000, dearest, dear * 1000, r.heap / 1024, (r.gap or 0) > 0.002 and string.format(", %.1f ms of the engine's between %s", r.gap * 1000, r.gapIn) or "", r.round and string.format(", its collector ended a round at %+.1f", (r.round - from) * 1000) or "")
         end
     end
     return #out > 0 and table.concat(out, "; ") or "no server tick in it"

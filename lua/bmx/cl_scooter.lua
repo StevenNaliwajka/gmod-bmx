@@ -42,10 +42,15 @@ local B = BMX.Board
 
 local abs, min, max, sin, cos = math.abs, math.min, math.max, math.sin, math.cos
 
+-- (In numbers, one Vector made: see entities/bmx_base/cl_init.lua's.)
 local function rotVec(v, axis, ang)
     if ang == 0 then return v end
     local c, s = cos(ang), sin(ang)
-    return v * c + axis:Cross(v) * s + axis * (axis:Dot(v) * (1 - c))
+    local x, y, z = v:Unpack()
+    local ax, ay, az = axis:Unpack()
+    local k = (ax * x + ay * y + az * z) * (1 - c)
+    return Vector(x * c + (ay * z - az * y) * s + ax * k, y * c + (az * x - ax * z) * s + ay * k,
+        z * c + (ax * y - ay * x) * s + az * k)
 end
 
 local function rotAbout(p, origin, axis, ang)
@@ -260,16 +265,17 @@ function SC.ModelExtra()
              pegY = T.pegY }
 end
 
+-- (The four points are one of each for every map: a map reads its point and never keeps it.)
+local AT_0, AT_X, AT_Y, AT_Z = Vector(0, 0, 0), Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1)
 local function matFromMap(f)
-    local o = f(Vector(0, 0, 0))
-    return BMX.BikeMesh.Matrix(o, f(Vector(1, 0, 0)) - o, f(Vector(0, 1, 0)) - o, f(Vector(0, 0, 1)) - o)
+    local o, ex, ey, ez = f(AT_0), f(AT_X), f(AT_Y), f(AT_Z)
+    ex:Sub(o) ey:Sub(o) ez:Sub(o)
+    return BMX.BikeMesh.Matrix(o, ex, ey, ez)
 end
 
 local function wheelMat(map, centre, spin)
-    local o = map(centre)
-    local ex = map(centre + Vector(1, 0, 0)) - o
-    local ey = map(centre + Vector(0, 1, 0)) - o
-    local ez = map(centre + Vector(0, 0, 1)) - o
+    local o, ex, ey, ez = map(centre), map(centre + AT_X), map(centre + AT_Y), map(centre + AT_Z)
+    ex:Sub(o) ey:Sub(o) ez:Sub(o)
     return BMX.BikeMesh.Matrix(o, rotVec(ex, ey, spin), ey, rotVec(ez, ey, spin))
 end
 
@@ -378,8 +384,11 @@ BMX.DrawVehicle.scooter = function(ent, kit)
     local rSpin = ent:WheelSpin("rear", rHit, fallen, dt)
 
     local bodyC = ent:LocalToWorld(Vector(0, 0, 10))
+    local lifted = Vector(0, 0, 0)
     local function P(v)
-        local p = ent:LocalToWorld(v + lift0)
+        local x, y, z = v:Unpack()
+        lifted:SetUnpacked(x, y, z + sag)
+        local p = ent:LocalToWorld(lifted)
         return bodyRoll ~= 0 and rotAbout(p, bodyC, fwd, bodyRoll) or p
     end
     ent.bmxLockMap = P              -- (a lock is round the deck's neck: cl_lock.lua)

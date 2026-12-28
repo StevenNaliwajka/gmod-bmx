@@ -12,6 +12,7 @@
         luajit tools/bench/client_frame.lua stock,road 8        those, 8 riders
         luajit tools/bench/client_frame.lua --root /path/to/an/older/checkout ...
         luajit tools/bench/client_frame.lua --count ...         + engine-call and Vector counts
+        luajit tools/bench/client_frame.lua --udata ...         + the Vectors, Angles and matrices made, by line
         luajit tools/bench/client_frame.lua --spikes ...        + the frames that stood out, and why
         luajit tools/bench/client_frame.lua --profile ...       + LuaJIT's sampling profiler (-jp)
         luajit tools/bench/client_frame.lua --standin ...       the models off: the stand-in drawn while one builds
@@ -63,7 +64,7 @@ do
     while arg and arg[i] do
         local a = arg[i]
         local key = a:match("^%-%-(.+)$")
-        if key == "count" or key == "sites" or key == "spikes" or key == "profile" or key == "joff" or key == "csv" or key == "hooks"
+        if key == "count" or key == "sites" or key == "spikes" or key == "profile" or key == "joff" or key == "csv" or key == "hooks" or key == "udata"
             or key == "quiet" or key == "noik" or key == "varied" or key == "slowskel" or key == "buildlog" or key == "build" or key == "nogc" or key == "framelog" or key == "standin" then
             opt[key] = true
         elseif key then
@@ -718,6 +719,10 @@ function pumpBuilds(S)
     BM.Get = get
     local fn = E.FrameNumber
     local tick = 1e6
+    -- (a full slice every time: the clock stands still here, and a build that waits for the
+    -- player's first pose on what they just got on would wait for ever)
+    local budget = BM.SliceBudget
+    if budget then BM.SliceBudget = function() return 4 end end
     for _, args in ipairs(asked) do
         for _ = 1, 200000 do
             tick = tick + 1
@@ -729,6 +734,7 @@ function pumpBuilds(S)
         end
     end
     E.FrameNumber = fn
+    BM.SliceBudget = budget
     S.frameAt = 1
     return { frames = 1, secs = 0, worst = 0, status = BM.Status() }
 end
@@ -813,6 +819,18 @@ local function measure(S)
         perFrameKB[i] = collectgarbage("count") - a
         kbSum = kbSum + perFrameKB[i]
         collectgarbage("restart")
+    end
+    -- --udata: the Vectors, Angles and matrices the addon's own lines make, a frame, by line
+    -- (tests/lib/udcount.lua: what the collector walks in one step).
+    if opt.udata then
+        local m = require("lib.udcount").count(S.cl)
+        for _ = 1, 30 do f = f + 1; frame(S, f) end
+        m.stop()
+        local rows = {}
+        for k, v in pairs(m.sites) do rows[#rows + 1] = { k, v / 30 } end
+        table.sort(rows, function(a, b) return a[2] > b[2] or (a[2] == b[2] and a[1] < b[1]) end)
+        print(string.format("      userdata made: %.0f a frame", m.n / 30))
+        for i = 1, math.min(tonumber(os.getenv("UDN") or 40), #rows) do print(string.format("      ud %8.1f/frame  %s", rows[i][2], rows[i][1])) end
     end
     local kb = kbSum / G
     local skelKB = skel.kb / G
@@ -899,8 +917,34 @@ local function checksum(str)
     for i = 1, #str do h = b.tobit(b.bxor(h, str:byte(i)) * 16777619) end
     return string.format("%08x", h % 4294967296)
 end
+-- pairs() in one order: LuaJIT seeds its string hash afresh each run, so what is drawn out of
+-- a table keyed by names came in another order each time and no two dumps were alike.
+local function orderedPairs(t)
+    local mt = getmetatable(t)
+    if type(t) ~= "table" or (mt and mt.__pairs) then return pairs(t) end
+    local keys, at = {}, 0
+    for k in next, t do keys[#keys + 1] = k end
+    local rank = { number = 1, string = 2, boolean = 3 }
+    local place = {}
+    for i, k in ipairs(keys) do place[k] = i end
+    table.sort(keys, function(a, b)
+        local ra, rb = rank[type(a)] or 4, rank[type(b)] or 4
+        if ra ~= rb then return ra < rb end
+        if ra <= 2 then return a < b end
+        return place[a] < place[b]
+    end)
+    return function()
+        while true do
+            at = at + 1
+            local k = keys[at]
+            if k == nil then return nil end
+            if t[k] ~= nil then return k, t[k] end
+        end
+    end
+end
 local function hookDraws(S)
     local E = S.E
+    E.pairs = orderedPairs
     local function wrap(tbl, name)
         local f = tbl[name]
         if type(f) ~= "function" then return end
@@ -927,6 +971,12 @@ end
 
 local function dumpScene(S, fh)
     local f = S.frameAt
+    -- (and every turn and shift given to a bone, in the order given)
+    local P = S.cl.ENGINE.player
+    for _, k in ipairs({ "ManipulateBoneAngles", "ManipulateBonePosition" }) do
+        local g = P[k]
+        P[k] = function(self, b, v) rec(k, b, v) return g(self, b, v) end
+    end
     if bit then hookDraws(S) end
     for i = 1, opt.frames do
         f = f + 1

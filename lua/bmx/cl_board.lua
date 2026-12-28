@@ -57,10 +57,15 @@ CreateClientConVar("bmx_board_autogrind", "0", true, true,
 
 local abs, min, max, sin, cos = math.abs, math.min, math.max, math.sin, math.cos
 
+-- (In numbers, one Vector made: see entities/bmx_base/cl_init.lua's.)
 local function rotVec(v, axis, ang)
     if ang == 0 then return v end
     local c, s = cos(ang), sin(ang)
-    return v * c + axis:Cross(v) * s + axis * (axis:Dot(v) * (1 - c))
+    local x, y, z = v:Unpack()
+    local ax, ay, az = axis:Unpack()
+    local k = (ax * x + ay * y + az * z) * (1 - c)
+    return Vector(x * c + (ay * z - az * y) * s + ax * k, y * c + (az * x - ax * z) * s + ay * k,
+        z * c + (ax * y - ay * x) * s + az * k)
 end
 
 --------------------------------------------------------------------------
@@ -95,10 +100,25 @@ function B.Frame(s)
     local lean = s.lean or 0
     local G = O + cu * (s.ground or -1.3)
     local center = O + cu * ((s.lift or 0) + DECK_Z)
+    -- (in numbers: the drawing puts some fifty points through it a frame)
+    local ox, oy, oz = center:Unpack()
+    local fx, fy, fz = f:Unpack()
+    local rx, ry, rz = r:Unpack()
+    local ux, uy, uz = u:Unpack()
+    local gx, gy, gz = G:Unpack()
+    local ax, ay, az = cf:Unpack()
+    local lc, ls = cos(lean), sin(lean)
     local function P(v)
-        local p = center + f * v.x - r * v.y + u * (v.z - DECK_Z)
-        if lean ~= 0 then p = G + rotVec(p - G, cf, lean) end
-        return p
+        local x, y, z = v:Unpack()
+        z = z - DECK_Z
+        local px, py, pz = ox + fx * x - rx * y + ux * z, oy + fy * x - ry * y + uy * z, oz + fz * x - rz * y + uz * z
+        if lean ~= 0 then
+            px, py, pz = px - gx, py - gy, pz - gz
+            local k = (ax * px + ay * py + az * pz) * (1 - lc)
+            px, py, pz = gx + (px * lc + (ay * pz - az * py) * ls + ax * k), gy + (py * lc + (az * px - ax * pz) * ls + ay * k),
+                gz + (pz * lc + (ax * py - ay * px) * ls + az * k)
+        end
+        return Vector(px, py, pz)
     end
     local lf, lr, lu = f, r, u
     if lean ~= 0 then lf, lr, lu = rotVec(f, cf, lean), rotVec(r, cf, lean), rotVec(u, cf, lean) end
@@ -1192,9 +1212,12 @@ end
 -- carves, and the wheels on the hangers' axles, turning. `d`: P, level (B.Frame without
 -- the lean), center, wheels (BMX.WheelDefs), spins, simRadius (the simulation's wheel,
 -- which the spins are for), paint, lod, steer (B.TruckSteer).
+-- (The four points are one of each for every map: a map reads its point and never keeps it.)
+local AT_0, AT_X, AT_Y, AT_Z = Vector(0, 0, 0), Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1)
 local function matFromMap(f)
-    local o = f(Vector(0, 0, 0))
-    return BMX.BikeMesh.Matrix(o, f(Vector(1, 0, 0)) - o, f(Vector(0, 1, 0)) - o, f(Vector(0, 0, 1)) - o)
+    local o, ex, ey, ez = f(AT_0), f(AT_X), f(AT_Y), f(AT_Z)
+    ex:Sub(o) ey:Sub(o) ez:Sub(o)
+    return BMX.BikeMesh.Matrix(o, ex, ey, ez)
 end
 
 function B.ModelMaps(model, d)
@@ -1202,20 +1225,35 @@ function B.ModelMaps(model, d)
     local P = d.P
     local lf, ll, lu = d.level.f, d.level.l, d.level.u
     local maps = { deck = P, trucks = {}, hangers = {}, wheels = {} }
-    local function world(b) return lf * b.x + ll * b.y + lu * b.z end
+    local fx, fy, fz = lf:Unpack()
+    local lx, ly, lz = ll:Unpack()
+    local ux, uy, uz = lu:Unpack()
     for ti, sg in ipairs({ 1, -1 }) do
         local ta = lay.truckAt
         -- truck space -> board space: the rear truck is the front one turned half round
-        local function Tk(m) return Vector(ta.x * sg + m.x * sg, m.y * sg, ta.z + m.z) end
+        local tk = Vector(0, 0, 0)
+        local function Tk(m)
+            local x, y, z = m:Unpack()
+            tk:SetUnpacked(ta.x * sg + x * sg, y * sg, ta.z + z)
+            return tk
+        end
         maps.trucks[ti] = function(m) return P(Tk(m)) end
         local pv = lay.pivot
         local O = P(Tk(pv))
         local yaw = -sg * (d.steer or 0)          -- a right turn yaws the front truck clockwise
         local c, sn = cos(yaw), sin(yaw)
-        local function dirB(b) return world(Vector(b.x * c - b.y * sn, b.x * sn + b.y * c, b.z)) end
+        -- a direction on the hanger, to the world: turned by the steer, on the level board's axes
+        local function dirN(x, y, z)
+            x, y = x * c - y * sn, x * sn + y * c
+            return fx * x + lx * y + ux * z, fy * x + ly * y + uy * z, fz * x + lz * y + uz * z
+        end
+        local function dirB(b) return Vector(dirN(b:Unpack())) end
+        local qx, qy, qz = pv:Unpack()
+        local Ox, Oy, Oz = O:Unpack()
         local function H(m)
-            local q = m - pv
-            return O + dirB(Vector(q.x * sg, q.y * sg, q.z))
+            local x, y, z = m:Unpack()
+            x, y, z = dirN((x - qx) * sg, (y - qy) * sg, z - qz)
+            return Vector(Ox + x, Oy + y, Oz + z)
         end
         maps.hangers[ti] = H
         -- the wheels on this truck, by their board-space side
@@ -1223,7 +1261,7 @@ function B.ModelMaps(model, d)
             if (wd.pos.x >= 0) == (sg > 0) then
                 local ty = (wd.pos.y >= 0 and 1 or -1) * lay.track * sg
                 local cen = H(Vector(lay.axle.x, ty, lay.axle.z))
-                local ex, ey, ez = dirB(Vector(1, 0, 0)), dirB(Vector(0, 1, 0)), dirB(Vector(0, 0, 1))
+                local ex, ey, ez = dirB(AT_X), dirB(AT_Y), dirB(AT_Z)
                 -- WheelSpin turns the simulation's wheel (radius 2.2): the drawn one is a
                 -- real wheel's size and turns faster for the same speed
                 local spin = (d.spins and d.spins[i] or 0) * ((d.simRadius or lay.wheelR) / lay.wheelR)
@@ -1463,7 +1501,7 @@ BMX.DrawVehicle.board = function(ent, kit)
     ------------------------------------------------------------------------
     local spins = {}
     for i, wd in ipairs(wheels) do
-        local local_ = Vector(wd.pos.x, wd.pos.y, wd.pos.z)
+        local local_
         local grounded = ent:GetGrounded()
         if lod < 2 then
             local world, hit = kit.axlePos(ent, wd.pos + Vector(0, 0, WC.restLength), nil, i)

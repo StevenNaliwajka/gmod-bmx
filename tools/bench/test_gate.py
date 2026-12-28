@@ -134,6 +134,19 @@ class Judge(unittest.TestCase):
         bad = run_of(camsweep=CAM, spawns=SPAWNS, features=FEAT.replace("11.86 ms/s", "17.00 ms/s"))
         self.assertEqual(failed(gate.judge(bad, self.base)), ["features 'riding stock': server ms/s"])
 
+    def test_a_server_time_over_its_ceiling_is_measured_again_and_fails_when_both_are_over(self):
+        over = FEAT.replace("11.86 ms/s", "17.00 ms/s")
+        first = run_of(camsweep=CAM, spawns=SPAWNS, features=over)
+        self.assertEqual(gate.server_over(first, self.base), ["riding stock"], "a second run is asked for")
+        self.assertEqual(gate.server_over(run_of(features=FEAT), self.base), [], "none when all hold")
+        noise = run_of(camsweep=CAM, spawns=SPAWNS, features=over, features2=FEAT)
+        self.assertEqual(failed(gate.judge(noise, self.base)), [], "over once: what else the box did")
+        dear = run_of(camsweep=CAM, spawns=SPAWNS, features=over, features2=FEAT.replace("11.86 ms/s", "16.90 ms/s"))
+        self.assertEqual(failed(gate.judge(dear, self.base)), ["features 'riding stock': server ms/s"], "over twice")
+        slow = run_of(camsweep=CAM, spawns=SPAWNS, features=over.replace("281.2 fps", "230.0 fps"), features2=FEAT)
+        self.assertEqual(failed(gate.judge(slow, self.base)), ["features 'riding stock': fps"],
+                         "the second run excuses a server time, nothing else")
+
     def test_a_slow_box_is_said_and_excuses_nothing(self):
         slow = run_of(camsweep=CAM, spawns=SPAWNS,
                       features=FEAT.replace("0.70 ms/s", "1.60 ms/s").replace("11.86 ms/s", "17.00 ms/s"))

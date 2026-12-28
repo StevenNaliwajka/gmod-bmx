@@ -316,36 +316,87 @@ end
 -- again and again between two poses (the trial a joint is judged by, then the next
 -- step's start); while the skeleton is the one last posed (`posed`), a bone already
 -- read in this pose is handed back as it was read (a new matrix and a new Vector
--- from the engine each time otherwise). The Vectors are only ever read, never moved.
-local readPly, readNo, read = nil, -1, {}
-local function bonePos(ply, b)
+-- from the engine each time otherwise).
+--
+-- IN NUMBERS, not Vectors (boneXYZ): a rider's solve is some three hundred Vectors a frame
+-- put together and thrown away, and in Garry's Mod every Vector, Angle and matrix made
+-- since the collector's last round is looked at in ONE step at the end of the next: 850,000
+-- of them is a 10 ms pause (measured on the real Lua, 2026-12-27; tests/lib/udcount.lua),
+-- which is what riding made between two rounds. So the solve works in x, y, z.
+local readPly, readNo, stamp = nil, -1, 0
+local seen, RX, RY, RZ = {}, {}, {}, {}     -- bone -> the stamp it was read at (minus: no such bone)
+local function boneXYZ(ply, b)
     local clean = posed == ply
-    if clean and readPly == ply and readNo == poseNo then
-        local p = read[b]
-        if p ~= nil then return p or nil end
+    if clean then
+        if readPly ~= ply or readNo ~= poseNo then readPly, readNo, stamp = ply, poseNo, stamp + 1 end
+        local s = seen[b]
+        if s == stamp then return RX[b], RY[b], RZ[b] end
+        if s == -stamp then return nil end
     end
     local m = ply:GetBoneMatrix(b)
-    local p = m and m:GetTranslation()
-    if clean then
-        if readPly ~= ply or readNo ~= poseNo then readPly, readNo, read = ply, poseNo, {} end
-        read[b] = p or false
+    if not m then
+        if clean then seen[b] = -stamp end
+        return nil
     end
-    return p
+    local _, _, _, x, _, _, _, y, _, _, _, z = m:Unpack()
+    if clean then seen[b], RX[b], RY[b], RZ[b] = stamp, x, y, z end
+    return x, y, z
+end
+local function bonePos(ply, b)
+    local x, y, z = boneXYZ(ply, b)
+    return x and Vector(x, y, z) or nil
+end
+local sqrt = math.sqrt
+local function len3(x, y, z) return sqrt(x * x + y * y + z * z) end
+local function norm3(x, y, z)
+    local l = sqrt(x * x + y * y + z * z)
+    if l == 0 then return 0, 0, 0 end
+    return x / l, y / l, z / l
+end
+-- From bone `a` to bone `b`: the way there, a unit long; nil if either is not there.
+local function boneDir(ply, a, b)
+    local ax, ay, az = boneXYZ(ply, a)
+    local bx, by, bz = boneXYZ(ply, b)
+    if not (ax and bx) then return nil end
+    return norm3(bx - ax, by - ay, bz - az)
+end
+-- How much of the way from bone `a` to bone `b` is along `dir`: 1 when it points there.
+local function boneAlong(ply, a, b, dir)
+    local x, y, z = boneDir(ply, a, b)
+    return x * dir.x + y * dir.y + z * dir.z
+end
+-- `p` moved along three axes.
+local function off3(p, fwd, right, up, a, b, c)
+    local x, y, z = p:Unpack()
+    local fx, fy, fz = fwd:Unpack()
+    local rx, ry, rz = right:Unpack()
+    local ux, uy, uz = up:Unpack()
+    return Vector(x + (fx * a + rx * b + ux * c), y + (fy * a + ry * b + uy * c), z + (fz * a + rz * b + uz * c))
+end
+-- How far bone `b` is from bone `a`.
+local function boneDist(ply, a, b)
+    local ax, ay, az = boneXYZ(ply, a)
+    local bx, by, bz = boneXYZ(ply, b)
+    return len3(bx - ax, by - ay, bz - az)
 end
 
 -- A world axis, in a bone's own frame (GMod matrices: -Y is GetRight).
-local function toLocal(M, axis)
-    return Vector(axis:Dot(M:GetForward()), -axis:Dot(M:GetRight()), axis:Dot(M:GetUp()))
+-- (VMatrix:Unpack gives the rows: a column is every fourth, forward, left, up.) Written
+-- into the one Vector the turn below is made about.
+local axisLocal = Vector(0, 0, 0)
+local function toLocal(M, x, y, z)
+    local fx, lx, ux, _, fy, ly, uy, _, fz, lz, uz = M:Unpack()
+    axisLocal:SetUnpacked(x * fx + y * fy + z * fz, x * lx + y * ly + z * lz, x * ux + y * uy + z * uz)
 end
 
 -- manip * R(axisLocal, deg): a turn in the bone's own frame, after the pose.
-local function turned(manip, axisLocal, deg, twist)
-    local d = Angle(0, 0, 0)
-    d:RotateAroundAxis(axisLocal, deg)
-    local m = Matrix()
-    m:SetAngles(manip)
-    m:Rotate(d)
-    local a = m:GetAngles()
+local turnBy, turnMat = Angle(0, 0, 0), Matrix()       -- (one of each, for every turn)
+local function turned(manip, deg, twist)
+    turnBy:SetUnpacked(0, 0, 0)
+    turnBy:RotateAroundAxis(axisLocal, deg)
+    turnMat:SetAngles(manip)
+    turnMat:Rotate(turnBy)
+    local a = turnMat:GetAngles()
     if a.p ~= a.p or a.y ~= a.y or a.r ~= a.r then return nil end
     if math.abs(a.p) > MAX_TOTAL then return nil end
     if twist then a.r = math.Clamp(a.r, -twist, twist) end
@@ -493,29 +544,19 @@ local function keepWarm(ply)
 end
 
 
--- Signed angle from u to v about unit axis h, both first flattened onto the
--- plane square to h. Degrees.
-local function planeAngle(u, v, h)
-    u = u - h * u:Dot(h)
-    v = v - h * v:Dot(h)
-    if u:Length() < 1e-4 or v:Length() < 1e-4 then return 0 end
-    u:Normalize(); v:Normalize()
-    return math.deg(math.atan2(u:Cross(v):Dot(h), u:Dot(v)))
-end
-
--- Turn bone `b` about WORLD axis `h` by `deg`, keeping the change only if
+-- Turn bone `b` about WORLD axis (hx, hy, hz) by `deg`, keeping the change only if
 -- `better()` says it helped. The engine's rotation sign is not assumed: if the
 -- turn made things worse the opposite one is tried, and the first answers fix
 -- the sign for good (ikSign). Tested converging under both conventions.
-local function tryTurn(ply, b, h, deg, better, twist)
+local function tryTurn(ply, b, hx, hy, hz, deg, better, twist)
     local M = ply:GetBoneMatrix(b)
     if not M or math.abs(deg) < 0.05 then return false end
-    local axisLocal = toLocal(M, h)
+    toLocal(M, hx, hy, hz)
     local old = ply.bmxIK[b] or Angle(0, 0, 0)
     local fixed = ikSign            -- (the signs to try, as the loop starts: the one, or both)
     for k = 1, fixed and 1 or 2 do
         local sign = fixed or (k == 1 and 1 or -1)
-        local cand = turned(old, axisLocal, deg * sign, twist)
+        local cand = turned(old, deg * sign, twist)
         if cand then
             setManip(ply, b, cand)
             refresh(ply)
@@ -533,30 +574,30 @@ local function tryTurn(ply, b, h, deg, better, twist)
     return false
 end
 
-local function bend(ply, root, hinge, eff)
-    local H, K, F = bonePos(ply, root), bonePos(ply, hinge), bonePos(ply, eff)
-    local u, v = (K - H):GetNormalized(), (F - K):GetNormalized()
-    return math.deg(math.acos(math.Clamp(u:Dot(v), -1, 1))), H, K, F
-end
-
 -- Turn bone `b` so the direction from bone `fromB` to bone `toB` points along
 -- `want`. Used to put a sole flat on a pedal and knuckles over a bar.
-local function aim(ply, b, fromB, toB, want, twist)
+-- (want: a unit direction, x y z)
+local function aimXYZ(ply, b, fromB, toB, wx, wy, wz, twist)
     refresh(ply)
-    local a = bonePos(ply, toB) - bonePos(ply, fromB)
-    if a:Length() < 1e-3 then return end
-    a:Normalize()
-    local axis = a:Cross(want)
-    local sn = axis:Length()
+    local px, py, pz = boneXYZ(ply, fromB)
+    local ax, ay, az = boneXYZ(ply, toB)
+    ax, ay, az = ax - px, ay - py, az - pz
+    if len3(ax, ay, az) < 1e-3 then return end
+    ax, ay, az = norm3(ax, ay, az)
+    local x, y, z = ay * wz - az * wy, az * wx - ax * wz, ax * wy - ay * wx
+    local sn = len3(x, y, z)
     if sn < 1e-4 then return end
-    axis = axis / sn
-    local deg = math.min(math.deg(math.atan2(sn, a:Dot(want))), MAX_STEP)
+    x, y, z = x / sn, y / sn, z / sn
+    local deg = math.min(math.deg(math.atan2(sn, ax * wx + ay * wy + az * wz)), MAX_STEP)
     local function off()
-        local d = (bonePos(ply, toB) - bonePos(ply, fromB)):GetNormalized()
-        return math.acos(math.Clamp(d:Dot(want), -1, 1))
+        local dx, dy, dz = boneDir(ply, fromB, toB)
+        return math.acos(math.Clamp(dx * wx + dy * wy + dz * wz, -1, 1))
     end
     local o0 = off()
-    tryTurn(ply, b, axis, deg, function() return off() < o0 end, twist or TWIST.tip)
+    tryTurn(ply, b, x, y, z, deg, function() return off() < o0 end, twist or TWIST.tip)
+end
+local function aim(ply, b, fromB, toB, want, twist)
+    return aimXYZ(ply, b, fromB, toB, want.x, want.y, want.z, twist)
 end
 
 --------------------------------------------------------------------------
@@ -589,47 +630,63 @@ end
 -- starts a quarter of the solves missed). Up to SOLVE_FAR_PASSES, while SOLVE_FAR off.
 local SOLVE_PASSES, SOLVE_CLOSE = 5, 0.25
 local SOLVE_FAR_PASSES, SOLVE_FAR = 14, 1
+-- (T, the end's target, and pole, the way the joint faces: Vectors, read once)
+local INNER = math.cos(math.rad(180 - MAX_BEND))
 local function solveLimb(ply, limb, T, pole)
     local rb, hb, eb = lookupBone(ply, limb.root), lookupBone(ply, limb.hinge),
         lookupBone(ply, limb.eff)
     if not (rb and hb and eb) then return end
+    local tx, ty, tz = T.x, T.y, T.z
+    local px, py, pz = pole.x, pole.y, pole.z
     local lastOff
     for pass = 1, SOLVE_FAR_PASSES do
         if pass > 2 then
             refresh(ply)
-            local R0, F0 = bonePos(ply, rb), bonePos(ply, eb)
-            local want = T - R0
-            local reach = want:Length()
-            local la = (bonePos(ply, hb) - R0):Length() + (F0 - bonePos(ply, hb)):Length()
-            if reach > 1e-3 then want = R0 + want / reach * math.min(reach, la * 0.999) end
-            local off = (F0 - want):Length()
+            local rx, ry, rz = boneXYZ(ply, rb)
+            local fx, fy, fz = boneXYZ(ply, eb)
+            local wx, wy, wz = tx - rx, ty - ry, tz - rz
+            local reach = len3(wx, wy, wz)
+            local la = boneDist(ply, rb, hb) + boneDist(ply, hb, eb)
+            if reach > 1e-3 then
+                local m = math.min(reach, la * 0.999)
+                wx, wy, wz = rx + wx / reach * m, ry + wy / reach * m, rz + wz / reach * m
+            end
+            local off = len3(fx - wx, fy - wy, fz - wz)
             if off < SOLVE_CLOSE then break end
             if pass > SOLVE_PASSES and (off < SOLVE_FAR or off > lastOff - 0.05) then break end
             lastOff = off
         end
         refresh(ply)
-        local R, K, F = bonePos(ply, rb), bonePos(ply, hb), bonePos(ply, eb)
-        local la, lb = (K - R):Length(), (F - K):Length()
-        local toT = T - R
-        local d = toT:Length()
+        local rx, ry, rz = boneXYZ(ply, rb)
+        local kx, ky, kz = boneXYZ(ply, hb)
+        local la, lb = boneDist(ply, rb, hb), boneDist(ply, hb, eb)
+        local dx, dy, dz = tx - rx, ty - ry, tz - rz
+        local d = len3(dx, dy, dz)
         if d < 1e-3 or la < 1e-3 or lb < 1e-3 then return end
-        local dir = toT / d
+        dx, dy, dz = dx / d, dy / d, dz / d
         -- In reach, and never so close that the joint would have to fold
         -- past MAX_BEND (the law of cosines at that fold is the least
         -- distance the two bones can span).
-        local inner = math.rad(180 - MAX_BEND)
-        local dMin = math.sqrt(la * la + lb * lb - 2 * la * lb * math.cos(inner))
+        local dMin = sqrt(la * la + lb * lb - 2 * la * lb * INNER)
         d = math.Clamp(d, dMin, (la + lb) * 0.999)
         local along = (la * la - lb * lb + d * d) / (2 * d)
-        local h = math.sqrt(math.max(la * la - along * along, 0))
-        local side = pole - dir * pole:Dot(dir)
-        if side:Length() < 1e-3 then side = (K - R) - dir * (K - R):Dot(dir) end
-        side:Normalize()
-        local joint = R + dir * along + side * h
-        aim(ply, rb, rb, hb, (joint - R):GetNormalized(), TWIST.root)
+        local h = sqrt(math.max(la * la - along * along, 0))
+        local dot = px * dx + py * dy + pz * dz
+        local sx, sy, sz = px - dx * dot, py - dy * dot, pz - dz * dot
+        if len3(sx, sy, sz) < 1e-3 then
+            sx, sy, sz = kx - rx, ky - ry, kz - rz
+            dot = sx * dx + sy * dy + sz * dz
+            sx, sy, sz = sx - dx * dot, sy - dy * dot, sz - dz * dot
+        end
+        sx, sy, sz = norm3(sx, sy, sz)
+        -- the joint, from there the way to it off the root, and the end's off the joint
+        local jx, jy, jz = rx + dx * along + sx * h, ry + dy * along + sy * h, rz + dz * along + sz * h
+        jx, jy, jz = norm3(jx - rx, jy - ry, jz - rz)
+        aimXYZ(ply, rb, rb, hb, jx, jy, jz, TWIST.root)
         refresh(ply)
-        local K2 = bonePos(ply, hb)
-        aim(ply, hb, hb, eb, (R + dir * d - K2):GetNormalized(), TWIST.hinge)
+        local k2x, k2y, k2z = boneXYZ(ply, hb)
+        k2x, k2y, k2z = norm3(rx + dx * d - k2x, ry + dy * d - k2y, rz + dz * d - k2z)
+        aimXYZ(ply, hb, hb, eb, k2x, k2y, k2z, TWIST.hinge)
     end
 end
 
@@ -820,9 +877,10 @@ local function reachExcess(ply, targets)
         local T = targets[key .. "Wrist"] or targets[key .. "Held"] or targets[key]
         -- (a hand that holds nothing is not reached for: the other may be)
         if sh and el and ha and T and not targets[key .. "Open"] then
-            local S, E, H = bonePos(ply, sh), bonePos(ply, el), bonePos(ply, ha)
-            local arm = (E - S):Length() + (H - E):Length()
-            total = total + math.max(0, (T - S):Length() - arm * 0.97)
+            local x, y, z = boneXYZ(ply, sh)
+            local arm = boneDist(ply, sh, el) + boneDist(ply, el, ha)
+            local tx, ty, tz = T:Unpack()
+            total = total + math.max(0, len3(tx - x, ty - y, tz - z) - arm * 0.97)
         end
     end
     return total
@@ -1115,8 +1173,7 @@ local GRIP_MID_REACH = 0.94 -- ...while the wrist is no further than this of the
 local GRIP_RESOLVE = 0.25   -- units: a fist this far from where it was used is solved for again
 
 local function ballLength(ply, foot, toe)
-    local a, b = bonePos(ply, foot), bonePos(ply, toe)
-    return (a and b) and (b - a):Length() or 0
+    return (boneXYZ(ply, foot) and boneXYZ(ply, toe)) and boneDist(ply, foot, toe) or 0
 end
 
 -- THE FOOT SLIDES FORWARD ON THE PEDAL WHEN THE LEG RUNS OUT OF FOLD. Over the
@@ -1130,9 +1187,10 @@ local FOOT_FOLD = 135       -- degrees: the most a pedalling knee is asked to fo
 local SETBACK_TAU = 0.06    -- s: how quickly the foot slides on its pedal (followed)
 local function ankleSetback(ply, limb, T, dir, L)
     local rb, hb, eb = lookupBone(ply, limb.root), lookupBone(ply, limb.hinge), lookupBone(ply, limb.eff)
-    local R, K, F = rb and bonePos(ply, rb), hb and bonePos(ply, hb), eb and bonePos(ply, eb)
-    if not (R and K and F) then return L end
-    local la, lb = (K - R):Length(), (F - K):Length()
+    if not (rb and hb and eb) then return L end
+    local rx, ry, rz = boneXYZ(ply, rb)
+    if not (rx and boneXYZ(ply, hb) and boneXYZ(ply, eb)) then return L end
+    local la, lb = boneDist(ply, rb, hb), boneDist(ply, hb, eb)
     local r = math.sqrt(la * la + lb * lb - 2 * la * lb * math.cos(math.rad(180 - FOOT_FOLD)))
     -- |T - dir * x - R| = r: set-backs between the two roots bring the ankle closer than
     -- r to the hip; any up to the smaller one, or from the larger one on, keep it at least
@@ -1140,9 +1198,11 @@ local function ankleSetback(ply, limb, T, dir, L)
     -- (it was read as too close, and once a turn, near the top of the stroke, the ankle
     -- jumped from the whole set-back to the smaller root and the knee 4-5 units with it:
     -- tools/rider/studio/motion.py on a BMX's stroke).
-    local V = T - R
-    local b = V:Dot(dir)
-    local disc = b * b - V:Dot(V) + r * r
+    local vx, vy, vz = T:Unpack()
+    vx, vy, vz = vx - rx, vy - ry, vz - rz
+    local dx, dy, dz = dir:Unpack()
+    local b = vx * dx + vy * dy + vz * dz
+    local disc = b * b - (vx * vx + vy * vy + vz * vz) + r * r
     if disc <= 0 then return L end
     local q = math.sqrt(disc)
     if L >= b + q then return L end
@@ -1152,23 +1212,28 @@ end
 -- The point a closed hand holds a bar at: the curled fingers' and the thumb's
 -- centroid. nil if the model has no fingers.
 local function fistCentre(ply, s)
-    local sum, n = Vector(0, 0, 0), 0
+    local sx, sy, sz, n = 0, 0, 0, 0
     for _, name in ipairs(SIDE_BONES[s].fist) do
         local b = lookupBone(ply, name)
-        local p = b and bonePos(ply, b)
-        if p then sum = sum + p; n = n + 1 end
+        local x, y, z
+        if b then x, y, z = boneXYZ(ply, b) end
+        if x then sx, sy, sz, n = sx + x, sy + y, sz + z, n + 1 end
     end
-    return n >= 3 and sum / n or nil
+    return n >= 3 and Vector(sx / n, sy / n, sz / n) or nil
 end
 -- (Asked from outside, after bones this file did not move: read afresh.)
 function BMX.RiderFistCentre(ply, s) forgetPose() return fistCentre(ply, s) end
 
 -- The direction from the ankle to the ball of the foot for a sole tipped `sole`
 -- degrees toe-down, in the bike's frame.
-local function footDir(fwd, up, sole)
+local function footXYZ(fwd, up, sole)
     local a = math.rad(FOOT_SLOPE + (sole or 0))
-    return (fwd * math.cos(a) - up * math.sin(a)):GetNormalized()
+    local c, s = math.cos(a), math.sin(a)
+    local fx, fy, fz = fwd:Unpack()
+    local ux, uy, uz = up:Unpack()
+    return norm3(fx * c - ux * s, fy * c - uy * s, fz * c - uz * s)
 end
+local function footDir(fwd, up, sole) return Vector(footXYZ(fwd, up, sole)) end
 BMX.RiderFootDir = footDir
 
 -- THE TOES POINT WHEN THE PEDAL IS A STRETCH AWAY. At the bottom of the stroke on a
@@ -1183,14 +1248,19 @@ local TOE_REACH = 35
 BMX.RiderToeReach = TOE_REACH
 local function toesFor(ply, limb, T, fwd, up, sole, L)
     local rb, hb, eb = lookupBone(ply, limb.root), lookupBone(ply, limb.hinge), lookupBone(ply, limb.eff)
-    local R, K, F = rb and bonePos(ply, rb), hb and bonePos(ply, hb), eb and bonePos(ply, eb)
-    if not (R and K and F) or L <= 0 then return 0 end
-    local reach = ((K - R):Length() + (F - K):Length()) * 0.995
-    local function far(e) return (T - footDir(fwd, up, sole + e) * L - R):Length() > reach end
+    if not (rb and hb and eb) or L <= 0 then return 0 end
+    local rx, ry, rz = boneXYZ(ply, rb)
+    if not (rx and boneXYZ(ply, hb) and boneXYZ(ply, eb)) then return 0 end
+    local reach = (boneDist(ply, rb, hb) + boneDist(ply, hb, eb)) * 0.995
+    local tx, ty, tz = T:Unpack()
+    local function far(e)
+        local x, y, z = footXYZ(fwd, up, sole + e)
+        return len3(tx - x * L - rx, ty - y * L - ry, tz - z * L - rz) > reach
+    end
     if not far(0) then return 0 end
     -- Pointing helps only until the foot lies along the line from the hip: past that
     -- the ankle swings away again. Between, the distance falls the whole way.
-    local d = T - R
+    local d = Vector(tx - rx, ty - ry, tz - rz)
     local best = math.deg(math.atan2(-d:Dot(up), d:Dot(fwd))) - FOOT_SLOPE - sole
     local hi = math.Clamp(best, 0, TOE_REACH)
     if hi <= 0 or far(hi) then return hi end
@@ -1217,8 +1287,13 @@ local JUMP_TIME = 0.2
 BMX.RiderJump = { time = JUMP_TIME }
 local function smooth01(t) return t * t * (3 - 2 * t) end
 local function followTarget(ply, key, T, src, o, fwd, right, up, now, dt)
-    local d = T - o
-    local loc = Vector(d:Dot(fwd), d:Dot(right), d:Dot(up))
+    local dx, dy, dz = T:Unpack()
+    local ox, oy, oz = o:Unpack()
+    dx, dy, dz = dx - ox, dy - oy, dz - oz
+    local fx, fy, fz = fwd:Unpack()
+    local rx, ry, rz = right:Unpack()
+    local ux, uy, uz = up:Unpack()
+    local loc = Vector(dx * fx + dy * fy + dz * fz, dx * rx + dy * ry + dz * rz, dx * ux + dy * uy + dz * uz)
     local J = ply.bmxIKJump or {}
     ply.bmxIKJump = J
     local s = J[key]
@@ -1259,9 +1334,14 @@ local function resolveRelHands(ply, targets, fwd, right, up)
         local rb, hb, eb = lookupBone(ply, limb.root), lookupBone(ply, limb.hinge), lookupBone(ply, limb.eff)
         if rel and rb and hb and eb then
             refresh(ply)
-            local S, K, H = bonePos(ply, rb), bonePos(ply, hb), bonePos(ply, eb)
-            local k = ((K - S):Length() + (H - K):Length()) / REL_ARM
-            local T = S + (fwd * rel.x - right * rel.y + up * rel.z) * k
+            local sx, sy, sz = boneXYZ(ply, rb)
+            local k = (boneDist(ply, rb, hb) + boneDist(ply, hb, eb)) / REL_ARM
+            local x, y, z = rel:Unpack()
+            local fx, fy, fz = fwd:Unpack()
+            local rx, ry, rz = right:Unpack()
+            local ux, uy, uz = up:Unpack()
+            local T = Vector(sx + (fx * x - rx * y + ux * z) * k, sy + (fy * x - ry * y + uy * z) * k,
+                sz + (fz * x - rz * y + uz * z) * k)
             local to, w = targets[limb.target .. "To"], targets[limb.target .. "ToW"]
             if to and w and w > 0 then T = T + (to - T) * math.min(w, 1) end
             targets[limb.target] = T
@@ -1322,19 +1402,21 @@ function BMX.SolveRiderIK(ply, targets, bike)
         local rb = lookupBone(ply, limb.root)
         if T and A and B and rb then
             refresh(ply)
-            local S = bonePos(ply, rb)
-            local g = B - A
-            local near = math.Clamp((S - A):Dot(g) / math.max(g:Dot(g), 1e-6), 0, 1)
+            local sx, sy, sz = boneXYZ(ply, rb)
+            local ax, ay, az = A:Unpack()
+            local gx, gy, gz = B:Unpack()
+            gx, gy, gz = gx - ax, gy - ay, gz - az
+            local near = math.Clamp(((sx - ax) * gx + (sy - ay) * gy + (sz - az) * gz) / math.max(gx * gx + gy * gy + gz * gz, 1e-6), 0, 1)
             local t = math.max(near, GRIP_MID)
             if t > near then
                 local hb, eb = lookupBone(ply, limb.hinge), lookupBone(ply, limb.eff)
-                local arm = (hb and eb) and ((bonePos(ply, hb) - S):Length() + (bonePos(ply, eb) - bonePos(ply, hb)):Length()) or 0
+                local arm = (hb and eb) and (boneDist(ply, rb, hb) + boneDist(ply, hb, eb)) or 0
                 -- (to the fist: its centre is past the wrist by the measured offset; and
                 -- only while it is comfortably in reach -- a stretched rider slides in at
                 -- once, rather than leaning after the middle of a grip a frame behind)
                 local o = ply.bmxGripOff and ply.bmxGripOff[limb.side]
                 arm = arm * GRIP_MID_REACH + (o and o:Length() or 0)
-                local function far(u) return ((A + g * u) - S):Length() > arm end
+                local function far(u) return len3(ax + gx * u - sx, ay + gy * u - sy, az + gz * u - sz) > arm end
                 if far(t) then
                     -- (as far out as reaches, between the middle and the nearest point)
                     local lo, hi = near, t
@@ -1345,7 +1427,7 @@ function BMX.SolveRiderIK(ply, targets, bike)
                     t = lo
                 end
             end
-            T = A + g * t
+            T = Vector(ax + gx * t, ay + gy * t, az + gz * t)
             targets[limb.target .. "Held"] = T
         end
         if T then T = followTarget(ply, limb.target, T, targets.src, origin, fwd, right, up, now, frameDt) end
@@ -1406,13 +1488,19 @@ function BMX.SolveRiderIK(ply, targets, bike)
                 -- The wrist where the fist is on T, as far as the hand is closed: a hand
                 -- taking hold or letting go moves its wrist across with its fingers.
                 local o = ply.bmxGripOff[limb.side]
-                W = (o and curl > 0) and (T - (fwd * o.x + right * o.y + up * o.z) * curl) or T
+                W = (o and curl > 0) and off3(T, fwd, right, up, -o.x * curl, -o.y * curl, -o.z * curl) or T
                 if holding then targets[limb.target .. "Wrist"] = W end
             end
             -- Knees forward and up; elbows out, down and back (or the set's own).
             local pp = limb.leg and (poles.leg or LEG_POLE) or (poles.arm or ARM_POLE)
             local pole = targets[limb.target .. "Pole"]
-                or (lfwd * pp.x + lright * (pp.y * limb.side) + up * pp.z):GetNormalized()
+            if not pole then
+                local fx, fy, fz = lfwd:Unpack()
+                local rx, ry, rz = lright:Unpack()
+                local ux, uy, uz = up:Unpack()
+                local a, b, c = pp.x, pp.y * limb.side, pp.z
+                pole = Vector(norm3(fx * a + rx * b + ux * c, fy * a + ry * b + uy * c, fz * a + rz * b + uz * c))
+            end
             solveLimb(ply, limb, W, pole)
 
             if limb.leg then
@@ -1424,7 +1512,7 @@ function BMX.SolveRiderIK(ply, targets, bike)
                 if eb and toe then
                     for _ = 1, 4 do
                         aim(ply, eb, eb, toe, dir)
-                        if (bonePos(ply, toe) - bonePos(ply, eb)):GetNormalized():Dot(dir) > 0.998 then break end
+                        if boneAlong(ply, eb, toe, dir) > 0.998 then break end
                     end
                 end
             elseif not holding then
@@ -1438,8 +1526,9 @@ function BMX.SolveRiderIK(ply, targets, bike)
                 local hb = lookupBone(ply, limb.hinge)
                 if eb and knuck and hb then
                     refresh(ply)
-                    local fa = (bonePos(ply, eb) - bonePos(ply, hb)):GetNormalized()
-                    aim(ply, eb, eb, knuck, (fa - up * 0.2):GetNormalized())
+                    local x, y, z = boneDir(ply, hb, eb)
+                    local ux, uy, uz = up:Unpack()
+                    aimXYZ(ply, eb, eb, knuck, norm3(x - ux * 0.2, y - uy * 0.2, z - uz * 0.2))
                 end
                 if curl > 0.02 then closeHand(ply, limb.side, curl) else openHand(ply, limb.side) end
             else
@@ -1454,7 +1543,8 @@ function BMX.SolveRiderIK(ply, targets, bike)
                 -- go (each aim turns the wrist at most MAX_STEP: after a big swing of the
                 -- forearm one was not enough, and the fist was still turned off the bar).
                 local knuck = lookupBone(ply, SIDE_BONES[s].finger2)
-                local kdir = (fwd - up * 0.3):GetNormalized()
+                local ux, uy, uz = up:Unpack()
+                local kdir = Vector(norm3(fwd.x - ux * 0.3, fwd.y - uy * 0.3, fwd.z - uz * 0.3))
                 -- The wrist goes some way with the forearm: stood up out of the saddle the
                 -- forearm comes down steeply onto the bar, and knuckles held level forward
                 -- asked more of the wrist than it turns -- the fist sat rolled off the grip
@@ -1462,15 +1552,15 @@ function BMX.SolveRiderIK(ply, targets, bike)
                 local hb = lookupBone(ply, limb.hinge)
                 if hb and eb then
                     refresh(ply)
-                    local fa = (bonePos(ply, eb) - bonePos(ply, hb)):GetNormalized()
-                    kdir = (kdir + fa * KNUCKLE_FOLLOW):GetNormalized()
+                    local x, y, z = boneDir(ply, hb, eb)
+                    local kx, ky, kz = kdir:Unpack()
+                    kdir = Vector(norm3(kx + x * KNUCKLE_FOLLOW, ky + y * KNUCKLE_FOLLOW, kz + z * KNUCKLE_FOLLOW))
                 end
                 local function aimKnuckles()
                     if not (eb and knuck) then return end
                     for _ = 1, 4 do
                         aim(ply, eb, eb, knuck, kdir)
-                        local d = (bonePos(ply, knuck) - bonePos(ply, eb)):GetNormalized()
-                        if d:Dot(kdir) > 0.998 then break end
+                        if boneAlong(ply, eb, knuck, kdir) > 0.998 then break end
                     end
                 end
                 for pass = 1, 2 do
@@ -1534,7 +1624,13 @@ local LOOK_LIMIT, LOOK_NECK, LOOK_DOWN = 75, 0.4, 8
 -- times the manipulation's.
 local function cols(a) return { a:Forward(), -a:Right(), a:Up() } end
 local function boneCols(m) return { m:GetForward(), -m:GetRight(), m:GetUp() } end
-local function apply(R, v) return R[1] * v.x + R[2] * v.y + R[3] * v.z end
+local function apply(R, v)
+    local x, y, z = v:Unpack()
+    local ax, ay, az = R[1]:Unpack()
+    local bx, by, bz = R[2]:Unpack()
+    local cx, cy, cz = R[3]:Unpack()
+    return Vector(ax * x + bx * y + cx * z, ay * x + by * y + cy * z, az * x + bz * y + cz * z)
+end
 local function applyT(R, v) return Vector(R[1]:Dot(v), R[2]:Dot(v), R[3]:Dot(v)) end
 local function mul(A, B) return { apply(A, B[1]), apply(A, B[2]), apply(A, B[3]) } end
 local function toAngle(R) return R[1]:AngleEx(R[3]) end

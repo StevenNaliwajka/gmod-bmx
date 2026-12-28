@@ -342,6 +342,42 @@ cached basis. The `gpu-bench` job runs it on a GPU runner, automatically on
 a `v*` tag. Its first full run was stopped part way (the shared card was needed back
 for other work), so these new scenes have no numbers yet.
 
+## Round 6 (1.5.0, 2026-12-27): the collector's one long step
+
+The longest riding frame of every vehicle in the camera sweep was 12-17 ms against a median of
+3.5, whatever the vehicle, with little of the addon's Lua in it: LuaJIT's collector ending a
+round. A round is paid off a little at a time but for its last part, which is ONE step, and
+that step looks at every userdata there is, dead ones too (`lj_gc_separateudata`). In Garry's
+Mod a Vector, an Angle and a VMatrix are userdata. Measured on the real server's Lua
+(x86-64 branch), the longest step of a round:
+
+| made since the last round | longest step |
+|---|---|
+| nothing | 0.1 ms |
+| 100,000 Vectors | 1.2-1.4 ms |
+| 300,000 Vectors | 3.7 ms |
+| 850,000 Vectors (65 MB, 80 bytes each) | 9.7-11.3 ms |
+| 850,000 tables (71 MB) | 2.9 ms |
+
+Riding made 800-1,300 of them a frame at ~280 frames a second. Nothing can split the step, and
+forcing rounds sooner is every other addon's cost (tried in 1.2.0 and in 1.4.1, worse), so
+fewer are made: the two-bone solve, the bone aim, the point maps of the drawing and the
+rotations work in x, y, z (`Vector:Unpack`, `VMatrix:Unpack`), and a map's point is one Vector
+used again. Every vehicle is drawn, and every rider posed, as before to the last digit
+(`tools/bench/client_frame.lua --dump`, 21 vehicles, model and stand-in).
+
+| made a frame, one rider | before | now |
+|---|---|---|
+| dirt bike | 833 | 329 |
+| skateboard | 1,235 | 445 |
+| BMX | 1,264 | 424 |
+| scooter | 797 | 320 |
+| tandem | 1,355 | 434 |
+| skates | 549 | 196 |
+
+`tools/bench/client_frame.lua --udata` lists them by line, and tests/test_perf_client.lua holds
+each vehicle to a budget ("riding makes a few hundred Vectors ...").
+
 ## Next round
 
 Run the loop again when: a vehicle gets a new moving part (anything drawn per frame

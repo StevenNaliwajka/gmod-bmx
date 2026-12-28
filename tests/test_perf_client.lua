@@ -23,6 +23,7 @@ local F = require("lib.fixture")
 local SR = require("lib.skeleton_real")
 local VA = require("lib.vecang")
 local MF = require("lib.meshfake")
+local UD = require("lib.udcount")
 
 local function seatPod(cl, ent, seat)
     local pod = cl.makeEntity("prop_vehicle_prisoner_pod")
@@ -64,7 +65,13 @@ local function counter(cl)
             return f(...)
         end
     end
+    -- EVERY VECTOR, ANGLE AND MATRIX, however it was made (n.made): the operators and
+    -- constructors above, and whatever a call into the engine hands back (GetPos,
+    -- LocalToWorld, a matrix's GetTranslation), each counted once, at the addon's own line.
+    local made = UD.count(cl)
     function n.stop()
+        made.stop()
+        n.made, n.sites = made.n, made.sites
         P.SetupBones, P.LookupBone, E.Vector = setup, lookup, V0
         for k, f in pairs(saved) do VMT[k] = f end
     end
@@ -105,9 +112,12 @@ local function limbMiss(B, ply, ik)
     return miss
 end
 
-local function rideCost(id, speed, frames, warm, prev, files)
+-- `model`: the built model is drawn, as a client sees it a moment after the first sight; else
+-- the shapes that stand in for it while it builds.
+local function rideCost(id, speed, frames, warm, prev, files, model)
     local sv, world = F.server()
     local cl = F.client(world)
+    if model then MF.enable(cl) end
     for k, v in pairs(files or {}) do cl.files[k] = v end
     local E, B = cl.env, cl.env.BMX
     world.dt = 1 / 60
@@ -167,6 +177,14 @@ local function rideCost(id, speed, frames, warm, prev, files)
         E.hook.Run("PrePlayerDraw", ply)
         E.hook.Run("PostPlayerDraw", ply)
     end
+    if model then
+        for _ = 1, 8000 do
+            cl.groups = {}
+            frame()
+            if #cl.groups > 0 then break end
+        end
+        T.ok(#cl.groups > 0, id .. ": its model is built and drawn")
+    end
     for _ = 1, warm or 30 do frame() end
     local n = counter(cl)
     local worst, last = 0, 0
@@ -186,6 +204,7 @@ local function rideCost(id, speed, frames, warm, prev, files)
     T.eq(#cl.errors, 0, id .. ": no errors: " .. table.concat(cl.errors, " | "))
     -- (the data folder as this session leaves it: a getting-off that wrote the warm pose)
     local out = { setup = n.setup / frames, lookup = n.lookup / frames, vec = n.vec / frames, worst = worst,
+                  made = n.made / frames, sites = n.sites, frames = frames,
                   files = cl.files, cl = cl, world = world, ply = ply, ent = ent }
     out.miss = ent and limbMiss(B, ply, ent.ikTargets)
     if os.getenv("BMX_TRACE") then
@@ -1041,9 +1060,22 @@ T.test("client perf: the very frame the player gets on has no model-build slice 
     T.eq(BM.SliceBudget(), 0, "the frame they get on: none")
     world.frame = 5
     T.eq(BM.SliceBudget(), 0, "nor the three after it")
-    world.frame = 6
+    -- (at 290 fps those are 10 ms, and the rider is first drawn, and solved, after them: a
+    -- 2-7 ms slice beside 48-65 poses, GPU gate, 2026-12-26)
+    world.frame = 20
+    T.eq(BM.SliceBudget(), 0, "nor any until the rider has been posed on it")
+    ply.bmxIK, ply.bmxIKBike = {}, bike
+    world.frame = 21
     T.ok(BM.SliceBudget() > 0, "then the build goes on, still riding")
-    world.frame, on = 7, nil
+    -- in first person nobody is drawn, so nobody is posed: the wait has an end
+    ply.bmxIK, ply.bmxIKBike = nil, nil
+    world.frame, on = 30, nil
+    BM.SliceBudget()
+    world.frame, on = 31, bike
+    T.eq(BM.SliceBudget(), 0, "on again, never drawn: none")
+    world.frame, world.time = 60, world.time + 0.35
+    T.ok(BM.SliceBudget() > 0, "and after a third of a second the build goes on without it")
+    world.frame, on = 70, nil
     T.ok(BM.SliceBudget() > 0, "getting off costs it nothing")
 end)
 
@@ -1236,4 +1268,39 @@ T.test("client perf: the GPU gate's baseline lists every vehicle there is", func
         end
     end
     T.ok(n >= 21, n .. " vehicles")
+end)
+
+-- What each of those was before 2026-12-27, and is now (tests/lib/udcount.lua has why it
+-- matters: every one is looked at in the collector's one long step, and at the old numbers the
+-- step was ~10 ms on a real client, every couple of seconds of riding).
+T.test("client perf: riding makes a few hundred Vectors, Angles and matrices a frame, not a thousand", function()
+    local BUDGET = {
+        -- id, made a frame: the budget, a quarter over what it is
+        { "stock", 480 },
+        { "road", 440 },
+        { "tandem", 495 },
+        { "dirtbike", 360 },
+        { "twinlink", 485 },
+        { "unicycle", 290 },
+        { "penny", 500 },
+        { "scooter", 340 },
+        { "skateboard", 505 },
+        { "skates", 190 },
+    }
+    for _, row in ipairs(BUDGET) do
+        local id, most = row[1], row[2]
+        local c = rideCost(id, 150, 20, nil, nil, nil, true)
+        if os.getenv("BMX_COST") then
+            print(string.format("        { %q, %d },", id, math.ceil(c.made * 1.25)))
+        end
+        if c.made > most then
+            local r = {}
+            for at, n in pairs(c.sites) do r[#r + 1] = { at, n / c.frames } end
+            table.sort(r, function(a, b) return a[2] > b[2] end)
+            for i = 1, math.min(12, #r) do r[i] = string.format("%s %.0f", r[i][1], r[i][2]) end
+            T.ok(false, string.format("%s: %.0f a frame, budget %d; the most at %s", id, c.made, most,
+                table.concat(r, ", ", 1, math.min(12, #r))))
+        end
+        T.between(c.made, 20, most, id .. ": made a frame")
+    end
 end)

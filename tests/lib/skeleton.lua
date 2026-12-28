@@ -46,6 +46,12 @@ function MMT:GetTranslation() return Vector(self.t) end
 function MMT:GetForward() return Vector(self.f) end
 function MMT:GetRight() return -self.l end            -- GMod: the -Y column
 function MMT:GetUp() return Vector(self.u) end
+-- The rows, as the engine gives them (checked on the real server's Lua, 2026-12-27): a
+-- column is every fourth, forward, left (GetRight is less it), up, and where it is.
+function MMT:Unpack()
+    local f, l, u, t = self.f, self.l, self.u, self.t
+    return f.x, l.x, u.x, t.x, f.y, l.y, u.y, t.y, f.z, l.z, u.z, t.z, 0, 0, 0, 1
+end
 function MMT:Scale(v) self.s = Vector(v) end
 function MMT:SetScale(v) self.s = Vector(v) end
 

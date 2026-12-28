@@ -96,10 +96,29 @@ end
 --------------------------------------------------------------------------
 
 -- Rodrigues, on Vectors.
+-- (In numbers, one Vector made: see entities/bmx_base/cl_init.lua's.)
 local function rotVec(v, axis, ang)
     if ang == 0 then return v end
     local c, s = math.cos(ang), math.sin(ang)
-    return v * c + axis:Cross(v) * s + axis * (axis:Dot(v) * (1 - c))
+    local x, y, z = v:Unpack()
+    local ax, ay, az = axis:Unpack()
+    local k = (ax * x + ay * y + az * z) * (1 - c)
+    return Vector(x * c + (ay * z - az * y) * s + ax * k, y * c + (az * x - ax * z) * s + ay * k,
+        z * c + (ax * y - ay * x) * s + az * k)
+end
+
+-- `p`, turned about `axis` through `from`, `from` itself put at `to`.
+local function turnTo(p, from, axis, ang, to)
+    local x, y, z = p:Unpack()
+    local ox, oy, oz = from:Unpack()
+    local tx, ty, tz = to:Unpack()
+    x, y, z = x - ox, y - oy, z - oz
+    if ang == 0 then return Vector(tx + x, ty + y, tz + z) end
+    local c, s = math.cos(ang), math.sin(ang)
+    local ax, ay, az = axis:Unpack()
+    local k = (ax * x + ay * y + az * z) * (1 - c)
+    return Vector(tx + (x * c + (ay * z - az * y) * s + ax * k), ty + (y * c + (az * x - ax * z) * s + ay * k),
+        tz + (z * c + (ax * y - ay * x) * s + az * k))
 end
 
 -- `m` turned by `ang` about the model's y axis (the axles' direction) through `c`.
@@ -110,9 +129,12 @@ local function turnY(m, c, ang)
 end
 
 -- The matrix taking model space to the world through a map of points.
+-- (The four points are one of each for every map: a map reads its point and never keeps it.)
+local AT_0, AT_X, AT_Y, AT_Z = Vector(0, 0, 0), Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1)
 local function matOf(f)
-    local o = f(Vector(0, 0, 0))
-    return BMX.BikeMesh.Matrix(o, f(Vector(1, 0, 0)) - o, f(Vector(0, 1, 0)) - o, f(Vector(0, 0, 1)) - o)
+    local o, ex, ey, ez = f(AT_0), f(AT_X), f(AT_Y), f(AT_Z)
+    ex:Sub(o) ey:Sub(o) ez:Sub(o)
+    return BMX.BikeMesh.Matrix(o, ex, ey, ez)
 end
 
 -- This vehicle's model (its `look`, at its registry's sizes), or nil: while it is
@@ -153,7 +175,14 @@ local function unicycleModel(ent, model, hub, fwd, up, right, spin, lod, col, ik
     local BM = BMX.BikeMesh
     local L = model.layout
     local left = -right
-    local function frameMap(m) return hub + fwd * m.x + left * m.y + up * m.z end
+    local hx, hy, hz = hub:Unpack()
+    local fx, fy, fz = fwd:Unpack()
+    local lx, ly, lz = left:Unpack()
+    local ux, uy, uz = up:Unpack()
+    local function frameMap(m)
+        local x, y, z = m:Unpack()
+        return Vector(hx + fx * x + lx * y + ux * z, hy + fy * x + ly * y + uy * z, hz + fz * x + lz * y + uz * z)
+    end
     ent.bmxLockMap = frameMap       -- (a lock is on the fork: cl_lock.lua)
     local zero = Vector(0, 0, 0)
     local function wheelMap(m) return frameMap(turnY(m, zero, spin)) end
@@ -247,14 +276,19 @@ local function pennyModel(ent, model, S, ik)
     local BM = BMX.BikeMesh
     local L = model.layout
     local up, right = S.up, S.right
-    local function P0(m) return ent:LocalToWorld(m + Vector(0, 0, S.sag)) end
+    local lifted = Vector(0, 0, 0)
+    local function P0(m)
+        local x, y, z = m:Unpack()
+        lifted:SetUnpacked(x, y, z + S.sag)
+        return ent:LocalToWorld(lifted)
+    end
     local rA0, fA0 = P0(L.rear), P0(L.front)
     local a, b = fA0 - rA0, S.fPos - S.rPos
     a = a - right * a:Dot(right)
     b = b - right * b:Dot(right)
     local phi = math.atan2(right:Dot(a:Cross(b)), a:Dot(b))
     local rPos = S.rPos
-    local function Pf(m) return rPos + rotVec(P0(m) - rA0, right, phi) end
+    local function Pf(m) return turnTo(P0(m), rA0, right, phi, rPos) end
     ent.bmxLockMap = Pf             -- (a lock is on the rear fork: cl_lock.lua)
     local upF = rotVec(up, right, phi)
     -- (the rider rides this frame: cl_rider.lua, BMX.RiderFollowFrame)
@@ -262,7 +296,7 @@ local function pennyModel(ent, model, S, ik)
                         f = ent:GetForward(), r = ent:GetRight(), u = ent:GetUp() }
     local headB = Pf(L.headB)
     local axis = (Pf(L.headT) - headB):GetNormalized()
-    local function forkMap(m) return headB + rotVec(Pf(m) - headB, axis, -S.steer) end
+    local function forkMap(m) return turnTo(Pf(m), headB, axis, -S.steer, headB) end
     local bb = L.bb
     local function crankMap(m) return forkMap(turnY(m, bb, S.fSpin)) end
     local function tip(side)

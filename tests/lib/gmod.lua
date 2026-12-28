@@ -924,6 +924,12 @@ function M.Realm(world, which)
     function Ent:LocalToWorld(v)
         return self._pos + self._f * v.x + self._l * v.y + self._u * v.z
     end
+    -- (the engine's EntityToWorldTransform: what LocalToWorld and GetForward are read off)
+    function Ent:GetWorldTransformMatrix()
+        local m = SK.Matrix()
+        m.f, m.l, m.u, m.t = Vector(self._f), Vector(self._l), Vector(self._u), Vector(self._pos)
+        return m
+    end
     function Ent:WorldToLocal(p)
         local d = p - self._pos
         return Vector(d:Dot(self._f), d:Dot(self._l), d:Dot(self._u))

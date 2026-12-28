@@ -614,7 +614,13 @@ function S.BootPlacements(model, sole, yaw, side, spin)
     local f = Vector(cos(math.rad(yaw)), sin(math.rad(yaw)), 0)
     local l = Vector(-f.y, f.x, 0)
     local u = Vector(0, 0, 1)
-    local function at(m) return sole + f * m.x + l * m.y + u * m.z end
+    local ox, oy, oz = sole:Unpack()
+    local fx, fy, fz = f:Unpack()
+    local lx, ly, lz = l:Unpack()
+    local function at(m)
+        local x, y, z = m:Unpack()
+        return Vector(ox + fx * x + lx * y, oy + fy * x + ly * y, oz + fz * x + lz * y + z)
+    end
     local out = {
         { "skate", sole, f, l, u },
         { side > 0 and "skateOutL" or "skateOutR", sole, f, l, u },

@@ -71,6 +71,10 @@ end
 function VMT:IsZero() return self.x == 0 and self.y == 0 and self.z == 0 end
 function VMT:Set(b) self.x, self.y, self.z = b.x, b.y, b.z end
 function VMT:SetUnpacked(x, y, z) self.x, self.y, self.z = x, y, z end
+function VMT:Add(b) self.x, self.y, self.z = self.x + b.x, self.y + b.y, self.z + b.z end
+function VMT:Sub(b) self.x, self.y, self.z = self.x - b.x, self.y - b.y, self.z - b.z end
+function VMT:Mul(k) self.x, self.y, self.z = self.x * k, self.y * k, self.z * k end
+function VMT:Unpack() return self.x, self.y, self.z end
 
 -- Direction -> Angle with a chosen up: GMod's Vector:AngleEx(up).
 function VMT:AngleEx(up)
@@ -107,6 +111,8 @@ end
 M.isangle = function(a) return type(a) == "table" and getmetatable(a) == AMT end
 AMT.__tostring = function(a) return string.format("%g %g %g", a.p, a.y, a.r) end
 AMT.__eq = function(a, b) return a.p == b.p and a.y == b.y and a.r == b.r end
+function AMT:SetUnpacked(p, y, r) self.p, self.y, self.r = p, y, r end
+function AMT:Unpack() return self.p, self.y, self.r end
 
 -- Source mathlib AngleVectors. Returns forward, right, up.
 function M.AngleVectors(a)

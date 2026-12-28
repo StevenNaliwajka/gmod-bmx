@@ -61,15 +61,35 @@ end
 -- a barspin turns the bars about it, a tabletop lays the whole bike over.
 -- Rodrigues, right-handed, so the three agree with each other.
 --------------------------------------------------------------------------
+-- (In numbers, one Vector made: v * c + axis x v * s + axis * (axis . v) * (1 - c). Drawing
+-- a bike calls this dozens of times a frame, and every Vector made is one more the
+-- collector looks at in its one long step: tests/lib/udcount.lua.)
 local function rotVec(v, axis, ang)
     if ang == 0 then return v end
     local c, s = math.cos(ang), math.sin(ang)
-    return v * c + axis:Cross(v) * s + axis * (axis:Dot(v) * (1 - c))
+    local x, y, z = v:Unpack()
+    local ax, ay, az = axis:Unpack()
+    local k = (ax * x + ay * y + az * z) * (1 - c)
+    return Vector(x * c + (ay * z - az * y) * s + ax * k, y * c + (az * x - ax * z) * s + ay * k,
+        z * c + (ax * y - ay * x) * s + az * k)
 end
 
+-- `p`, turned about `axis` through `from`, `from` itself put at `to`.
+local function turnTo(p, from, axis, ang, to)
+    local x, y, z = p:Unpack()
+    local ox, oy, oz = from:Unpack()
+    local tx, ty, tz = to:Unpack()
+    x, y, z = x - ox, y - oy, z - oz
+    if ang == 0 then return Vector(tx + x, ty + y, tz + z) end
+    local c, s = math.cos(ang), math.sin(ang)
+    local ax, ay, az = axis:Unpack()
+    local k = (ax * x + ay * y + az * z) * (1 - c)
+    return Vector(tx + (x * c + (ay * z - az * y) * s + ax * k), ty + (y * c + (az * x - ax * z) * s + ay * k),
+        tz + (z * c + (ax * y - ay * x) * s + az * k))
+end
 local function rotAbout(p, origin, axis, ang)
     if ang == 0 then return p end
-    return origin + rotVec(p - origin, axis, ang)
+    return turnTo(p, origin, axis, ang, origin)
 end
 
 -- The signed short way from `cur` to `target` (both radians mod a turn),
@@ -101,7 +121,8 @@ local TRICK_FOLLOW = 40     -- 1/s
 local function axlePos(ent, mountLocal, radius, i)
     local WC     = ent:Cfg().Wheel
     local maxLen = BMX.WheelReach(WC)
-    local down   = -ent:GetUp()
+    local down   = ent:GetUp()
+    down:Mul(-1)
     local mount  = ent:LocalToWorld(mountLocal)
 
     local tr = util.TraceLine({
@@ -501,10 +522,14 @@ end
 -- A quadratic Bezier through three points, as `n + 1` points.
 local function bezier(a, c, b, n)
     local pts = {}
+    local ax, ay, az = a:Unpack()
+    local cx, cy, cz = c:Unpack()
+    local bx, by, bz = b:Unpack()
     for i = 0, n do
         local t = i / n
         local u = 1 - t
-        pts[#pts + 1] = a * (u * u) + c * (2 * u * t) + b * (t * t)
+        local wa, wc, wb = u * u, 2 * u * t, t * t
+        pts[#pts + 1] = Vector(ax * wa + cx * wc + bx * wb, ay * wa + cy * wc + by * wb, az * wa + cz * wc + bz * wb)
     end
     return pts
 end
@@ -667,18 +692,20 @@ local GRIP_IN, GRIP_OUT = 11, 14.5   -- the grips, along the bar from its centre
 --------------------------------------------------------------------------
 local Y_AXIS = Vector(0, 1, 0)
 
+-- (The four points asked of a map, one of each for every map: a map reads its point and
+-- never keeps it.)
+local AT_0, AT_X, AT_Y, AT_Z = Vector(0, 0, 0), Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1)
 local function matFromMap(f)
-    local o = f(Vector(0, 0, 0))
-    return BMX.BikeMesh.Matrix(o, f(Vector(1, 0, 0)) - o, f(Vector(0, 1, 0)) - o, f(Vector(0, 0, 1)) - o), o
+    local o, ex, ey, ez = f(AT_0), f(AT_X), f(AT_Y), f(AT_Z)
+    ex:Sub(o) ey:Sub(o) ez:Sub(o)
+    return BMX.BikeMesh.Matrix(o, ex, ey, ez), o
 end
 
 -- A wheel's matrix: the carrying part's axes, turned by the spin about its
 -- axle (+y, left). Positive spin rolls the top of the wheel forward.
 local function wheelMat(map, centre, spin)
-    local o = map(centre)
-    local ex = map(centre + Vector(1, 0, 0)) - o
-    local ey = map(centre + Vector(0, 1, 0)) - o
-    local ez = map(centre + Vector(0, 0, 1)) - o
+    local o, ex, ey, ez = map(centre), map(centre + AT_X), map(centre + AT_Y), map(centre + AT_Z)
+    ex:Sub(o) ey:Sub(o) ez:Sub(o)
     return BMX.BikeMesh.Matrix(o, rotVec(ex, ey, spin), ey, rotVec(ez, ey, spin))
 end
 
@@ -938,9 +965,35 @@ function ENT:DrawDetailed(model, S)
     local frontA = lay.front or Vector(half, 0, 0)
 
     -- Chassis space, as the simple bike has it (rolled for a tabletop).
+    -- (off the vehicle's own matrix, in numbers: the drawing maps some fifty points a frame,
+    -- and each was three or four Vectors on the way)
+    local liftX, liftY, liftZ = S.lift0:Unpack()
+    local e11, e12, e13, e14, e21, e22, e23, e24, e31, e32, e33, e34 = self:GetWorldTransformMatrix():Unpack()
+    local function at0(m)
+        local x, y, z = m:Unpack()
+        x, y, z = x + liftX, y + liftY, z + liftZ
+        return e14 + e11 * x + e12 * y + e13 * z, e24 + e21 * x + e22 * y + e23 * z, e34 + e31 * x + e32 * y + e33 * z
+    end
     local function P0(m)
-        local p = self:LocalToWorld(m + S.lift0)
+        local p = Vector(at0(m))
         return S.bodyRoll ~= 0 and rotAbout(p, S.bodyC, self:GetForward(), S.bodyRoll) or p
+    end
+    -- The map of a frame pitched about its rear axle: a point through P0, then turned by `phi`
+    -- about `right`, the rear axle (rA0) going to where the wheel is (rPos).
+    local function pitched(rA0, phi, rPos)
+        if S.bodyRoll ~= 0 then return function(m) return turnTo(P0(m), rA0, right, phi, rPos) end end
+        local ox, oy, oz = rA0:Unpack()
+        local tx, ty, tz = rPos:Unpack()
+        local ax, ay, az = right:Unpack()
+        local c, s = math.cos(phi), math.sin(phi)
+        return function(m)
+            local x, y, z = at0(m)
+            x, y, z = x - ox, y - oy, z - oz
+            if phi == 0 then return Vector(tx + x, ty + y, tz + z) end
+            local d = (ax * x + ay * y + az * z) * (1 - c)
+            return Vector(tx + (x * c + (ay * z - az * y) * s + ax * d), ty + (y * c + (az * x - ax * z) * s + ay * d),
+                tz + (z * c + (ax * y - ay * x) * s + az * d))
+        end
     end
     local function toModel(w)
         if S.bodyRoll ~= 0 then w = rotAbout(w, S.bodyC, self:GetForward(), -S.bodyRoll) end
@@ -963,7 +1016,7 @@ function ENT:DrawDetailed(model, S)
         hardSlide = math.Clamp(rise / stz, -lay.forkSlide * 0.25, lay.forkSlide)
         local phi = math.asin(math.Clamp((rise - hardSlide * stz) / math.max(span:Length(), 1), -0.7, 0.7))
         local rPos = S.rPos
-        Pf = function(m) return rPos + rotVec(P0(m) - rA0, right, phi) end
+        Pf = pitched(rA0, phi, rPos)
         upF = rotVec(up, right, phi)
     else
         local rA0, fA0 = P0(rearA), P0(frontA)
@@ -972,7 +1025,7 @@ function ENT:DrawDetailed(model, S)
         b = b - right * b:Dot(right)
         local phi = math.atan2(right:Dot(a:Cross(b)), a:Dot(b))
         local rPos = S.rPos
-        Pf = function(m) return rPos + rotVec(P0(m) - rA0, right, phi) end
+        Pf = pitched(rA0, phi, rPos)
         upF = rotVec(up, right, phi)
     end
     -- Where this drawing puts a chassis point, for the rider to ride it (cl_rider.lua,
@@ -1005,9 +1058,11 @@ function ENT:DrawDetailed(model, S)
         -- 2 and the rear triangle wherever that puts them, exactly.
         local function turnedAbout(p, a)
             local c, sn = math.cos(a), math.sin(a)
+            local at = Vector(0, 0, 0)
             return function(m)
                 local dx, dz = m.x - p.x, m.z - p.z
-                return frameMap(Vector(p.x + dx * c - dz * sn, m.y, p.z + dx * sn + dz * c))
+                at:SetUnpacked(p.x + dx * c - dz * sn, m.y, p.z + dx * sn + dz * c)
+                return frameMap(at)
             end
         end
         linkMaps = {}
@@ -1019,9 +1074,11 @@ function ENT:DrawDetailed(model, S)
         if d1 then
             local c, sn = math.cos(ra), math.sin(ra)
             local t1 = A.tip
+            local at = Vector(0, 0, 0)          -- (one for every point: a map never keeps its point)
             swingMap = function(m)
                 local dx, dz = m.x - t1.x, m.z - t1.z
-                return frameMap(Vector(ux + dx * c - dz * sn, m.y, uz + dx * sn + dz * c))
+                at:SetUnpacked(ux + dx * c - dz * sn, m.y, uz + dx * sn + dz * c)
+                return frameMap(at)
             end
             linkMaps[A.group] = turnedAbout(A.pivot, d1)
             linkMaps[B.group] = turnedAbout(B.pivot, d2)
@@ -1040,9 +1097,11 @@ function ENT:DrawDetailed(model, S)
         local da = math.NormalizeAngle(math.deg(a1 - a0))
         da = math.rad(math.Clamp(da, -35, 35))
         local c, sn = math.cos(da), math.sin(da)
+        local at = Vector(0, 0, 0)              -- (one for every point: a map never keeps its point)
         swingMap = function(m)
             local dx, dz = m.x - piv.x, m.z - piv.z
-            return frameMap(Vector(piv.x + dx * c - dz * sn, m.y, piv.z + dx * sn + dz * c))
+            at:SetUnpacked(piv.x + dx * c - dz * sn, m.y, piv.z + dx * sn + dz * c)
+            return frameMap(at)
         end
     end
     self.bmxLockMap = swingMap      -- (a lock is on the stays: cl_lock.lua)
@@ -1061,11 +1120,13 @@ function ENT:DrawDetailed(model, S)
     local crank = self.crankAngle or 0
     local bbM = lay.bb
     local function crankMapAt(c0)
-        return function(m) return frameMap(c0 + rotVec(m - bbM, Y_AXIS, crank)) end
+        return function(m) return frameMap(turnTo(m, bbM, Y_AXIS, crank, c0)) end
     end
     local function tip(side, c0)        -- side 1 = right (forward at angle 0)
         local arm = rotVec(Vector(lay.crank * side, 0, 0), Y_AXIS, crank)
-        return (c0 or bbM) + arm + Vector(0, -lay.pedalY * side, 0)
+        local at = (c0 or bbM) + arm
+        at.y = at.y + -lay.pedalY * side
+        return at
     end
 
     local pedalless = BMX.PedallessPegs(self)

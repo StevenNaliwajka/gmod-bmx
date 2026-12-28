@@ -604,13 +604,24 @@ end
 -- rides that went over 16.7 ms on 2026-12-22 (fixie, city, penny, dirt bike) each had a
 -- 2-8 ms slice beside their 47-78 skeleton poses. So whoever asks for a slice looks first
 -- whether the local player has just got on something.
-local ridden
+-- AND ON UNTIL THE RIDER HAS BEEN POSED. Three frames are 10 ms at 290 fps, and the rider
+-- is first drawn, and solved, later than that: the penny's and the tandem's first rides had
+-- a 2-7 ms slice beside 48-65 skeleton poses, 17-21 ms in all (GPU gate, 2026-12-26). So
+-- none until that solve, POSE_WAIT at most (seconds): in first person nobody is drawn, and
+-- the model must still be built.
+local POSE_WAIT = 0.3
+local ridden, waitTill
 local function mountedJustNow()
     local ply = LocalPlayer and LocalPlayer()
     local bike = IsValid(ply) and BMX.LocalBike and BMX.LocalBike(ply) or nil
-    if bike == ridden then return end
-    ridden = bike
-    if bike then BM.QuietFor(3) end
+    if bike ~= ridden then
+        ridden, waitTill = bike, bike and RealTime() + POSE_WAIT or nil
+        if bike then BM.QuietFor(3) end
+    end
+    if waitTill then
+        if RealTime() > waitTill or (ply.bmxIK and ply.bmxIKBike == bike) then waitTill = nil
+        else BM.QuietFor(0) end
+    end
 end
 function BM.SliceBudget()
     if arrivedFrame and FrameNumber and arrivedFrame == FrameNumber() then return 0 end

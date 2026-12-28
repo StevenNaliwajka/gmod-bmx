@@ -17,6 +17,8 @@ What a run must hold (the budget, BUDGET below):
     features.txt   every scene's fps no more than FPS_DROP below the baseline's, and the
                    server's ms/s no more than SERVER_RISE above it (plus a small floor: an
                    idle 0.7 ms/s doubling is noise, not a regression)
+    features2.txt  (when a server time was over) the same again: a server time fails only
+                   when both runs were over; the rest is judged on the first
     riders.txt     (when present) N riders in view: fps no more than FPS_DROP below the
                    baseline's, no frame over RIDERS_MAX_MS
     lowfps.txt     (when present) the camera sweep held to 30 / 60 fps: no bad frame
@@ -108,7 +110,7 @@ def parse_features(text):
 def load_run(d):
     run = {}
     for name, parse in (("camsweep", parse_camsweep), ("spawns", parse_spawns), ("spawns2", parse_spawns),
-                        ("features", parse_features), ("riders", parse_features),
+                        ("features", parse_features), ("features2", parse_features), ("riders", parse_features),
                         ("lowfps", parse_camsweep)):
         text = read(os.path.join(d, name + ".txt"))
         if text is not None:
@@ -119,6 +121,18 @@ def load_run(d):
             if m:
                 run["features_cleared"] = m[1]
     return run
+
+
+def server_ceiling(base, budget=BUDGET):
+    return base * (1 + budget["server_rise"]) + budget["server_floor"]
+
+
+def server_over(run, baseline, budget=BUDGET):
+    """The feature scenes whose server time is over its ceiling (gate.sh runs them again)."""
+    base = (baseline or {}).get("features") or {}
+    return sorted(s for s, f in (run.get("features") or {}).items()
+                  if "server" in f and "server" in base.get(s, {})
+                  and f["server"] > server_ceiling(base[s]["server"], budget))
 
 
 def judge(run, baseline, budget=BUDGET):
@@ -193,6 +207,13 @@ def judge(run, baseline, budget=BUDGET):
             check("note: the server box was slow, run it again before blaming the code", True,
                   f"idle {f['server']:.2f} ms/s, baseline {b['server']:.2f}")
 
+    # A SERVER TIME IS THE LESSER OF TWO RUNS where the first was over (gate.sh runs the
+    # features again then, features2.txt). The work a second of riding takes is the same every
+    # run, to the instruction (tests/test_perf.lua holds the count); what else the box did in
+    # those seconds only ever adds. Three vehicles were 3-16% over in the run of 2026-12-26 on
+    # instruction counts equal to the build before, others over in the run before that. A dearer
+    # vehicle is over in both.
+    again = run.get("features2") or {}
     for key in ("features", "riders"):
         base = (baseline or {}).get(key) or {}
         for scene, f in sorted((run.get(key) or {}).items()):
@@ -202,9 +223,12 @@ def judge(run, baseline, budget=BUDGET):
                 check(f"{key} '{scene}': fps", f["fps"] >= floor,
                       f"{f['fps']:.1f} (baseline {b['fps']:.1f}, floor {floor:.1f})")
             if "server" in f and b and "server" in b:
-                ceil = b["server"] * (1 + B["server_rise"]) + B["server_floor"]
-                check(f"{key} '{scene}': server ms/s", f["server"] <= ceil,
-                      f"{f['server']:.2f} (baseline {b['server']:.2f}, ceiling {ceil:.2f})")
+                ceil = server_ceiling(b["server"], B)
+                second = again.get(scene, {}).get("server") if key == "features" else None
+                best = min(f["server"], second) if second is not None else f["server"]
+                check(f"{key} '{scene}': server ms/s", best <= ceil,
+                      f"{f['server']:.2f}" + (f", again {second:.2f}" if second is not None else "")
+                      + f" (baseline {b['server']:.2f}, ceiling {ceil:.2f})")
             if key == "riders" and "max" in f:
                 check(f"riders '{scene}': longest frame", f["max"] < B["riders_max_ms"],
                       f"{f['max']:.1f} ms (budget {B['riders_max_ms']})")
@@ -215,7 +239,7 @@ def judge(run, baseline, budget=BUDGET):
 
 
 def main(argv):
-    if len(argv) < 3 or argv[1] not in ("judge", "baseline"):
+    if len(argv) < 3 or argv[1] not in ("judge", "baseline", "server-over"):
         print(__doc__)
         return 2
     d = argv[2]
@@ -243,6 +267,10 @@ def main(argv):
         else:
             i += 1
     baseline = json.loads(read(bpath) or "{}")
+    if argv[1] == "server-over":            # exit 0 and say which when a second run is wanted
+        over = server_over(run, baseline)
+        print(", ".join(over))
+        return 0 if over else 1
     rows = judge(run, baseline)
     broken = [r for r in rows if not r[1]]
     for name, ok, detail in rows:

@@ -29,10 +29,15 @@ end
 -- real (a bike pointing straight down a wall) and silently normalising a zero
 -- vector is how you get NaNs in a physics object that can never be recovered.
 function BMX.ProjectPerp(v, n)
-    local p = v - n * v:Dot(n)
-    local l = p:Length()
+    -- (in numbers: every wheel asks for this every tick and every frame, and each Vector
+    -- made is one more for the collector: tests/lib/udcount.lua)
+    local x, y, z = v:Unpack()
+    local a, b, c = n:Unpack()
+    local d = x * a + y * b + z * c
+    x, y, z = x - a * d, y - b * d, z - c * d
+    local l = math.sqrt(x * x + y * y + z * z)
     if l < 1e-4 then return nil end
-    return p / l
+    return Vector(x / l, y / l, z / l)
 end
 
 -- Signed angle in radians of `from` -> `to` about unit axis `axis`.
@@ -123,8 +128,10 @@ function BMX.DiscContact(mount, down, axle, dist, normal, radius)
     -- far down the strut it is, reaching zero at `dist`. The disc touches when
     -- its centre is r*k above the ground.
     local s = dist - radius * k / c
-    local centre = mount + down * s
-    return s, centre - inPlane * radius
+    local x, y, z = mount:Unpack()
+    local dx, dy, dz = down:Unpack()
+    local nx, ny, nz = inPlane:Unpack()
+    return s, Vector(x + dx * s - nx * radius, y + dy * s - ny * radius, z + dz * s - nz * radius)
 end
 
 --------------------------------------------------------------------------

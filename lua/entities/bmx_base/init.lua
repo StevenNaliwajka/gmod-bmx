@@ -328,23 +328,42 @@ end
 -- its wheels reads one tick of gravity (about 9 u/s) that its suspension takes back in
 -- the same step, and never looked still by its velocity (a real game, 2026-11-08).
 local REST_MOVE, REST_TURN, REST_SECONDS = 0.1, 0.15, 1.0
+-- ...OR NEVER FAR FROM ONE SPOT, for longer. Bikes dropped in a heap can tremble where they
+-- lie for good, over the rule above every Think and going nowhere: one hung up at 48.7
+-- degrees (a hair short of fallen), two jammed together each waking the other. On the real
+-- server 6 of 768 were still awake after 30 s, each at a ridden bike's cost, and 0 of 896
+-- with this. The spot starts again when something wakes it, so a bike whose support is taken
+-- away falls instead of being put back to sleep in the air.
+local SPOT_MOVE, SPOT_TURN, SPOT_SECONDS = 1.0, 3.0, 3.0
+local function away(pos, ang, p, a, move, turn)
+    return pos:DistToSqr(p) > move * move or math.abs(math.AngleDifference(ang.p, a.p)) > turn
+        or math.abs(math.AngleDifference(ang.y, a.y)) > turn or math.abs(math.AngleDifference(ang.r, a.r)) > turn
+end
 function BMX.AtRest(ent, st, phys)
     local pos, ang = ent:GetPos(), ent:GetAngles()
     local lp, la = ent.bmxRestPos, ent.bmxRestAng
     ent.bmxRestPos, ent.bmxRestAng = pos, ang
-    local function no() ent.bmxStillSince = nil return false end
+    local function no() ent.bmxStillSince, ent.bmxSpotPos = nil, nil return false end
     if not st or IsValid(ent:GetDriver()) then return no() end
     if (st.pushedUntil or 0) > CurTime() then return no() end
     -- STABLE ONLY: standing on its stand, or already lying on its side (its wheels are
     -- then off the ground). A riderless bike balanced on its wheels is falling over,
     -- however slowly it starts, and asleep it would stand there for good.
     if not ((st.onStand and st.grounded) or ent.bmxFallen) then return no() end
-    if phys:IsAsleep() then return true end
-    if not lp or pos:DistToSqr(lp) > REST_MOVE * REST_MOVE then return no() end
-    if math.abs(math.AngleDifference(ang.p, la.p)) > REST_TURN or math.abs(math.AngleDifference(ang.y, la.y)) > REST_TURN
-        or math.abs(math.AngleDifference(ang.r, la.r)) > REST_TURN then return no() end
-    ent.bmxStillSince = ent.bmxStillSince or CurTime()
-    return CurTime() - ent.bmxStillSince >= REST_SECONDS
+    local now = CurTime()
+    if phys:IsAsleep() then ent.bmxSpotPos = nil return true end
+    if not ent.bmxSpotPos or away(pos, ang, ent.bmxSpotPos, ent.bmxSpotAng, SPOT_MOVE, SPOT_TURN) then
+        ent.bmxSpotPos, ent.bmxSpotAng, ent.bmxSpotAt = pos, ang, now
+    end
+    if not lp or away(pos, ang, lp, la, REST_MOVE, REST_TURN) then
+        ent.bmxStillSince = nil
+    else
+        ent.bmxStillSince = ent.bmxStillSince or now
+        if now - ent.bmxStillSince >= REST_SECONDS then return true end
+    end
+    if now - ent.bmxSpotAt < SPOT_SECONDS then return false end
+    ent.bmxSpotPos = nil
+    return true
 end
 
 -- A rider (or a passenger) getting on a sleeping vehicle wakes it the same tick, not at

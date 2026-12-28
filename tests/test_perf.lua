@@ -243,3 +243,75 @@ T.test("perf: a parked vehicle with nobody on it falls asleep and costs nothing,
     T.ok(not phys:IsAsleep(), "a knock wakes it")
     T.eq(#sv.errors, 0, "no errors")
 end)
+
+-- ...and one that TREMBLES where it lies sleeps too. Bikes dropped in a heap can move a
+-- little every Think and go nowhere for good (the features bench's rack scene, 2026-12-28).
+local function restOf(sv, move)
+    local env = sv.env
+    local at, ang, asleep, pos0 = 0, env.Angle(0, 0, 0), false, env.Vector(0, 0, 10)
+    local ent = { bmxFallen = true, GetDriver = function() return nil end,
+        GetPos = function() return pos0 + env.Vector(move(at), 0, 0) end, GetAngles = function() return ang end }
+    local phys = { IsAsleep = function() return asleep end }
+    local real = env.CurTime
+    env.CurTime = function() return at end
+    local out = {}
+    -- run `secs` of Thinks; the time it was let sleep, or nil
+    function out.run(secs)
+        local stop = at + secs
+        while at < stop - 1e-9 do
+            at = at + 0.05
+            asleep = env.BMX.AtRest(ent, {}, phys)
+            if asleep then return at end
+        end
+    end
+    function out.wake() asleep = false end
+    function out.done() env.CurTime = real end
+    return out
+end
+
+T.test("perf: a vehicle trembling on the spot falls asleep after three seconds, one creeping away does not", function()
+    local sv = F.server()
+    local n = 0
+    local trembling = restOf(sv, function() n = n + 1 return n % 2 == 0 and 0.29 or 0 end)
+    local t = trembling.run(10)
+    trembling.done()
+    T.between(t or 99, 2.9, 3.3, "asleep after, s")
+    local creeping = restOf(sv, function(at) return at * 4 end)       -- 0.2 u a Think, 4 u/s
+    T.eq(creeping.run(10), nil, "one on its way somewhere stays awake")
+    creeping.done()
+end)
+
+T.test("perf: a sleeping vehicle something wakes is not put straight back to sleep while it moves", function()
+    local sv = F.server()
+    local fallAt
+    local r = restOf(sv, function(at) return fallAt and 300 * (at - fallAt) ^ 2 or (math.floor(at / 0.05 + 0.5) % 2) * 0.29 end)
+    local slept = r.run(10)
+    T.ok(slept, "asleep first")
+    fallAt = slept                 -- what it lay on is gone: it falls from here
+    r.wake()
+    T.eq(r.run(1), nil, "awake all the way down")
+    r.done()
+end)
+
+-- A FALLEN BIKE IS NOT HELD ON ITS STAND. Standing on its nose off its wheels it kept
+-- `onStand` from before, and the parked hold turned it on the spot, 16 degrees a tick.
+T.test("perf: a fallen bike off its wheels is not turned by the parked hold", function()
+    local sv = F.server()
+    local bike = F.bike(sv)
+    sv:run(1)
+    T.ok(bike.st.onStand, "parked first")
+    local env, phys = sv.env, bike:GetPhysicsObject()
+    -- the heading it is held at (`parkYaw`) is kept while the hold is on it, and only then
+    local function noseDown(fallen)
+        bike.st.parkYaw = nil
+        for _ = 1, 10 do
+            phys:SetPos(env.Vector(0, 0, 500)) phys:SetAngles(env.Angle(72, 0, 0))
+            phys:SetVelocity(env.Vector(0, 0, 0))
+            bike.st.onStand, bike.bmxFallen = true, fallen
+            env.BMX.PhysicsStep(bike, phys, 1 / 66)
+        end
+        return bike.st.parkYaw
+    end
+    T.ok(noseDown(false), "(the hold, on a bike that has not fallen)")
+    T.eq(noseDown(true), nil, "the hold on a fallen one")
+end)

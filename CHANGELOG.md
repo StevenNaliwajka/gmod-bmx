@@ -5,6 +5,13 @@ The top entry is always the version in `lua/autorun/bmx_init.lua`
 Workshop has it yet, because `main` and the test server move ahead of Steam:
 a Workshop update goes out only when the owner says so.
 
+## 1.5.1 -- not on the Workshop yet
+
+**Dropped bikes lie still**
+
+- Bikes left in a heap always go to sleep: about 1 in 130 kept trembling where it lay and cost the server as much as a ridden one
+- A bike that lands on its nose no longer spins on the spot
+
 ## 1.5.0 -- on the Workshop 2026-12-28
 
 **A trail bike, sounds for everything, a new trick display, parks that look built, and time trials**

@@ -491,7 +491,10 @@ function BMX.PhysicsStep(ent, phys, dt)
     -- wheel on a slope is held by the stick-slip anchor (Wheel:Simulate), which
     -- needs to know it is parked because nothing in its inputs says so: a
     -- parked bike has no brake held.
-    local parked = not hasDriver and st.onStand
+    -- (Nor is a fallen bike parked: `onStand` is the ground balance's last word, and a bike
+    -- standing on its nose keeps the one from before it left its wheels.)
+    local stood = not hasDriver and st.onStand and not ent.bmxFallen
+    local parked = stood
         and not ((st.pushedUntil or 0) > CurTime())
     for _, w in ipairs(wheels) do w.hold = parked end
 
@@ -857,7 +860,9 @@ function BMX.PhysicsStep(ent, phys, dt)
     -- So the hold lets go and ordinary physics settles the push (ENT:Think
     -- sets pushedUntil).
     local touched = (st.pushedUntil or 0) > CurTime()
-    if not hasDriver and st.onStand and not touched and speed < C.Balance.walkSpeed then
+    -- NOR ON A FALLEN BIKE (`stood`, above): with its nose down the heading is noise, and
+    -- holding it spun the bike on the spot, 16 degrees a tick, for as long as it lay there.
+    if stood and not touched and speed < C.Balance.walkSpeed then
         -- Read NOW, after this substep's tyre forces, not the `vel` taken at
         -- the top of the step: removing that one leaves whatever the tyres
         -- just added, and the bike still slid at 0.2 u/s.

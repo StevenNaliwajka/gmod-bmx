@@ -238,6 +238,16 @@ own (30 seconds, features_sv.lua's `atRest`), so a bike that never sleeps fails.
 `ci-test.sh`. Record a new baseline only from a run you have read:
 `python3 tools/bench/gate.py baseline bench-out > tools/bench/baseline.json`.
 
+**On a PC that lends its card** (`tools/bench/gpu-host`): the same client in a VM, everything of it
+in one folder on that PC, started only while the card is spare and stopped when its owner opens a
+game. `host.sh` runs on the PC (its header has the commands), `guest-setup.sh` once in the VM; the
+game and a Steam that is signed in go in by hand. Then `BMX_GPU_CLAIM` / `BMX_GPU_RELEASE` are
+`host.sh claim` / `release` over ssh, `BMX_SP_ARGS=-noworkshop` keeps the account's Workshop
+subscriptions from being downloaded, and `BMX_GATE_BASELINE` names that client's own numbers
+(baseline.json is another card's). It answers whether everything works and looks right. It does
+not answer the 16.7 ms checks: the PC's other work is in its longest frames, so a frame over there
+is measured again on a client with a card of its own before anything is made of it.
+
 **The first whole gate run** (2026-11-11, 23:57-00:36, once the shared GPU was free) failed 33 checks. 28 were the harness's: the spawns bench left its last vehicle,
 the skateboard, ridden round its circle with the player on it, and every features scene
 after it measured that board too (+12 ms/s of server physics, "idle" included). The spawns

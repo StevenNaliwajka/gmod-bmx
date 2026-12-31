@@ -230,6 +230,12 @@ class Judge(unittest.TestCase):
             import json
             json.dump(self.base, fh)
         self.assertEqual(gate.main(["gate.py", "judge", d, "--baseline", bpath]), 0)
+        # another client's own numbers, named by the environment
+        os.environ["BMX_GATE_BASELINE"] = bpath
+        try:
+            self.assertEqual(gate.main(["gate.py", "judge", d]), 0)
+        finally:
+            del os.environ["BMX_GATE_BASELINE"]
         with open(os.path.join(d, "camsweep.txt"), "w") as fh:
             fh.write(CAM.replace("bad 0 (69", "bad 1 (69"))
         self.assertEqual(gate.main(["gate.py", "judge", d, "--baseline", bpath]), 1)

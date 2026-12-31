@@ -37,6 +37,8 @@
 #   BMX_SP_CLIENT     ssh target of the client, e.g. you@<client-host>
 #   BMX_SP_GMOD       its garrysmod folder, e.g. ~/.steam/debian-installation/steamapps/common/GarrysMod/garrysmod
 #                     written out in full (no ~)
+#   BMX_SP_ARGS       (optional) more launch options, e.g. -noworkshop: a client whose account has
+#                     many subscriptions downloads none of them
 #   BMX_SP_WORKSHOP   its Workshop content folder (.../steamapps/workshop/content/4000), in full
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -116,7 +118,7 @@ case "${1:-}" in
     # (the old game gone before its log is cleared: a dying session wrote "player ready")
     r "pkill -f GarrysMod/hl2_linu[x]; sleep 2; pkill -9 -f GarrysMod/hl2_linu[x]; while pgrep -f GarrysMod/hl2_linu[x] >/dev/null; do sleep 1; done; rm -f $G/data/probe/cmd.txt $G/data/probe/log.txt; true"
     # -f -n: the game keeps the session's channel open, so a plain ssh never came back
-    ssh -f -n -o BatchMode=yes "$CL" "$RTSEL; echo runtime \$rt; cd $G/.. && export DISPLAY=:1 SteamAppId=4000 SteamGameId=4000 __GL_SYNC_TO_VBLANK=0 vblank_mode=0 && setsid \$rt ./hl2.sh -game garrysmod -windowed -noborder -w 1280 -h 960 -novid -nojoy -condebug +gamemode ${BMX_SP_GAMEMODE:-sandbox} $(if [ -n "${BMX_SP_CONNECT:-}" ]; then echo "+connect $BMX_SP_CONNECT"; else echo "+maxplayers ${BMX_SP_MAXPLAYERS:-1} $([ "${BMX_SP_MAXPLAYERS:-1}" -gt 1 ] && echo "+sv_lan 1") +map ${2:-gm_flatgrass}"; fi) >/tmp/gmod-sp.log 2>&1 </dev/null & disown"; echo launched
+    ssh -f -n -o BatchMode=yes "$CL" "$RTSEL; echo runtime \$rt; cd $G/.. && export DISPLAY=:1 SteamAppId=4000 SteamGameId=4000 __GL_SYNC_TO_VBLANK=0 vblank_mode=0 && setsid \$rt ./hl2.sh -game garrysmod -windowed -noborder -w 1280 -h 960 -novid -nojoy -condebug ${BMX_SP_ARGS:-} +gamemode ${BMX_SP_GAMEMODE:-sandbox} $(if [ -n "${BMX_SP_CONNECT:-}" ]; then echo "+connect $BMX_SP_CONNECT"; else echo "+maxplayers ${BMX_SP_MAXPLAYERS:-1} $([ "${BMX_SP_MAXPLAYERS:-1}" -gt 1 ] && echo "+sv_lan 1") +map ${2:-gm_flatgrass}"; fi) >/tmp/gmod-sp.log 2>&1 </dev/null & disown"; echo launched
     for _ in $(seq 1 150); do r "grep -q 'player ready' $G/data/probe/log.txt 2>/dev/null" && { focus; echo "session up"; exit 0; }; sleep 2; done
     echo "no session after 5 min"; exit 1 ;;
   cmd) cmd "$2" ;;

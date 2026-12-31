@@ -274,7 +274,8 @@ def main(argv):
         json.dump(base, sys.stdout, indent=1, sort_keys=True)
         print()
         return 0
-    bpath = os.path.join(os.path.dirname(os.path.abspath(__file__)), "baseline.json")
+    # (another test client has other numbers: BMX_GATE_BASELINE names its own file)
+    bpath = os.environ.get("BMX_GATE_BASELINE") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "baseline.json")
     out = None
     i = 3
     while i < len(argv):

@@ -401,7 +401,25 @@ The one check over: a single 18.0 ms riding frame on the twinlink (ceiling 16.7)
 p95 4.2 ms. Five more sweeps of it: 16.7, 12.7, 13.6, 13.3, 13.2 ms at worst. The sweep is the one
 part of the gate judged on a single run, on the longest of about 250,000 frames, and the frame
 over lands on another vehicle each time (dirt bike and skateboard on 2026-12-27, none in the run
-after). What is in such a frame is not known: the sweep notes only frames over 30 ms.
+after). The sweep noted only frames over 30 ms then; it now breaks down every one over 10, and
+three things of ours were in them, all changed in 1.5.1:
+
+- The Lua collector. A model build let the heap grow to 80-120 MB, and one late step of the
+  collector took 15-20 ms. A round is now started by us, once the build, its warming and the
+  rider's first poses are a second past (`BM.Settle`). Started sooner it fell in the busiest
+  second and made first spawns slower.
+- The first crash of a session read the base game's body impact sounds off the disk, ~25 ms with a
+  cold cache. They are read while joining (`BMX.FallSounds`).
+- About 130 needless Vectors a frame on a leaning bike.
+
+What is left over the line now and then is the engine's or the disk's (one 172.7 ms first spawn
+was at a stall the disk itself logged).
+
+**A client in a VM on somebody's PC** (`tools/bench/gpu-host`, an RTX 3070 through virgl,
+2026-12-31): ~290 fps standing, and riding the twinlink 3.6-4.4 ms median, p95 6-8. Its longest
+frames say nothing about the addon: 19.9, 29.8, 44.1 and 49.8 ms in four runs of a ride that is
+11.3-11.7 at worst with the same addon on a client with a card of its own. The PC was busy with
+other work, and the VM's processors were kept waiting 34-62 s, added up over the eight, in 70-75 s.
 
 ## Next round
 
